@@ -112,10 +112,12 @@ docker compose --env-file .env.docker exec php php bin/console dbal:run-sql "SEL
 docker compose --env-file .env.docker exec php composer require <package>
 docker compose --env-file .env.docker exec php composer install
 
-# Doctrine migrations
+# Doctrine migrations (schema is generated from the entities, then reviewed)
+docker compose --env-file .env.docker exec php php bin/console doctrine:migrations:diff
 docker compose --env-file .env.docker exec php php bin/console doctrine:migrations:migrate
+docker compose --env-file .env.docker exec php php bin/console doctrine:schema:validate
 
-# Tests
+# Tests (need the test database, see below)
 docker compose --env-file .env.docker exec php php bin/phpunit
 
 # Shell inside the PHP container
@@ -127,6 +129,18 @@ docker compose --env-file .env.docker up -d --wait
 ```
 
 If the stack is not running, use `run --rm --no-deps php` instead of `exec php` for commands that do not need the database.
+
+## Test database
+
+Tests run against a separate database, `charging_station_manager_test` (Doctrine appends `_test` in the `test` environment).
+The `app` user is not allowed to create it, so do this once per fresh database volume (as MySQL root; names come from the container's own environment):
+
+```bash
+docker compose --env-file .env.docker exec db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS \`${MYSQL_DATABASE}_test\`; GRANT ALL ON \`${MYSQL_DATABASE}_test\`.* TO \"$MYSQL_USER\"@\"%\";"'
+docker compose --env-file .env.docker exec php php bin/console doctrine:migrations:migrate -n --env=test
+```
+
+Run the migrate command again after adding new migrations, before running the tests.
 
 ## Version control
 

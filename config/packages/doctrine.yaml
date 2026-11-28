@@ -6,6 +6,10 @@ doctrine:
         # either here or in the DATABASE_URL env var (see .env file)
         #server_version: '16'
 
+        # The Messenger Doctrine transport table is not part of the schema yet (Messenger is not used).
+        # Remove this filter when Messenger is introduced so migrations manage its table.
+        schema_filter: '~^(?!messenger_messages$)~'
+
         profiling_collect_backtrace: '%kernel.debug%'
     orm:
         validate_xml_mapping: true
