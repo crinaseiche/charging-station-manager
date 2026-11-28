@@ -142,6 +142,14 @@ docker compose --env-file .env.docker exec php php bin/console doctrine:migratio
 
 Run the migrate command again after adding new migrations, before running the tests.
 
+## Documentation
+
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): task status and next steps
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): what is implemented today
+- [`docs/features/`](docs/features/): requirements, summary and verification per task
+- [`docs/decisions/`](docs/decisions/README.md): architecture decision records
+- [`.claude/CLAUDE.md`](.claude/CLAUDE.md): permanent instructions for AI agents
+
 ## Version control
 
 `composer.lock` and `symfony.lock` are committed so every machine installs identical dependency versions.

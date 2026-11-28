@@ -1,0 +1,11 @@
+# Architecture Decision Records
+
+Short records of significant technical decisions and why they were made. Open an ADR only when you touch the area it covers. Copy [`_TEMPLATE.md`](_TEMPLATE.md) for a new one (next number = last + 1). Never rewrite history: supersede an ADR with a new one.
+
+| ID | Title | Status | Task |
+|---|---|---|---|
+| [0001](0001-docker-development-environment.md) | Docker development environment | Accepted | 001 |
+| [0002](0002-environment-configuration-and-credentials.md) | Environment configuration and credentials | Accepted | 001 |
+| [0003](0003-charging-station-data-model.md) | Charging station data model | Accepted | 002.1 |
+| [0004](0004-timestamps-with-lifecycle-callbacks.md) | Timestamps with lifecycle callbacks | Accepted | 002.1 |
+| [0005](0005-ignore-messenger-table-in-schema-diff.md) | Ignore the Messenger table in schema diffs | Accepted | 002.1 |

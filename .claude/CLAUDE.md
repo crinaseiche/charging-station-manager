@@ -11,6 +11,8 @@ All business data must be synthetic.
 
 ## Technology Stack
 
+Target stack. What is implemented today is in `docs/ARCHITECTURE.md`.
+
 - PHP 8.5
 - Symfony 7.4 LTS (Web Application)
 - MySQL 8.4 LTS
@@ -74,6 +76,26 @@ Do not introduce additional dependencies without justification.
 7. Summarize changes, decisions and remaining issues.
 8. Present the implementation for human review.
 9. Do not commit or push without explicit approval.
+
+## Documentation
+
+Docs are loaded on demand, not imported. Each fact has one home; link instead of repeating.
+
+| File | Contains | Read when |
+|---|---|---|
+| `docs/ROADMAP.md` | task status, current state, open items | start of every session or task |
+| `docs/ARCHITECTURE.md` | what exists today (stack, topology, data model) | touching structure, stack or data model |
+| `docs/features/<id>-<name>.md` | requirements, summary, verification of one task | working on or reviewing that task |
+| `docs/decisions/` | ADR index and ADRs (the "why") | touching the area an ADR covers |
+| `README.md` | setup and commands | running or changing setup |
+
+Rules:
+- When requirements arrive, create the feature doc from `docs/features/_TEMPLATE.md` (status Planned).
+- Documentation is part of done. Before presenting a task: fill in the feature doc (summary, actual verification), update its ROADMAP row, add an ADR for decisions that are hard to reverse, cross-cutting or had real alternatives (`docs/decisions/_TEMPLATE.md`), update ARCHITECTURE only if structure, stack or data model changed, and README only if setup or commands changed.
+- Document only what exists. Mark unbuilt work as Planned. Never record unverified results as verified.
+- No secrets or credential values; refer to `.env.docker.example`.
+- Keep it short: ROADMAP 60 lines, ARCHITECTURE 120, ADR 40, feature doc 100.
+- Documentation changes follow the same workflow: plan, approval, review, no commit or push without approval.
 
 ## Learning Requirements
 
