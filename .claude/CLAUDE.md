@@ -72,7 +72,7 @@ Do not introduce additional dependencies without justification.
 3. Propose an implementation plan before modifying files.
 4. Wait for explicit approval of the plan.
 5. Implement only the approved scope.
-6. Run relevant automated tests and validation commands.
+6. Run relevant automated tests and validation commands. `composer ci` (inside Docker) must pass before a task is presented; PHPStan stays at level 8, so discuss before lowering it.
 7. Summarize changes, decisions and remaining issues.
 8. Present the implementation for human review.
 9. Do not commit or push without explicit approval.

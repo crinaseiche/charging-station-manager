@@ -1,0 +1,142 @@
+name: CI
+
+# Runs on pull requests targeting main and on pushes to main.
+# Every check is a Composer script (see composer.json), so the same commands run locally:
+#   docker compose --env-file .env.docker exec php composer ci
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Least privilege: the workflow can only read the repository. No secrets are used.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the outdated run of that pull request.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  APP_ENV: test
+
+jobs:
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv
+          tools: composer:v2
+          coverage: none
+          ini-values: date.timezone=UTC, memory_limit=1G
+
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Cache PHPStan results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/phpstan
+          key: phpstan-${{ runner.os }}-${{ hashFiles('composer.lock', 'phpstan.dist.neon') }}-${{ github.sha }}
+          restore-keys: phpstan-${{ runner.os }}-${{ hashFiles('composer.lock', 'phpstan.dist.neon') }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Validate composer.json (strict)
+        run: composer validate:composer
+
+      - name: Security audit
+        run: composer audit:security
+
+      - name: PHP syntax
+        run: composer lint:php
+
+      - name: Code style (read-only)
+        run: composer cs:check
+
+      - name: YAML
+        run: composer lint:yaml
+
+      - name: Twig
+        run: composer lint:twig
+
+      - name: Service container
+        run: composer lint:container
+
+      - name: Static analysis (PHPStan level 8)
+        run: composer stan
+
+  database-tests:
+    name: Database and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          # Throwaway password for an ephemeral CI container holding no real data.
+          MYSQL_ROOT_PASSWORD: ci_root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      # Doctrine appends "_test" to the database name in the test environment.
+      DATABASE_URL: 'mysql://root:ci_root_password@127.0.0.1:3306/charging_station_manager?serverVersion=8.4.0&charset=utf8mb4'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv
+          tools: composer:v2
+          coverage: none
+          ini-values: date.timezone=UTC, memory_limit=1G
+
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Migrations on a clean database and schema validation
+        run: composer db:migrate-check
+
+      - name: PHPUnit
+        run: composer test
