@@ -1,0 +1,52 @@
+# Architecture
+
+Describes what **exists today**. Rationale lives in [ADRs](decisions/README.md), status in [ROADMAP](ROADMAP.md), commands in the [README](../README.md).
+Versions are as of 2026-11-28; `composer.lock` and `compose.yaml` are authoritative.
+
+## Stack (implemented)
+| Layer | Technology |
+|---|---|
+| Language / runtime | PHP 8.5.13 (FPM), Composer 2.11 |
+| Framework | Symfony 7.4 LTS (v7.4.25), `webapp` pack |
+| Persistence | Doctrine ORM 3.8, DBAL 4.6, Migrations 3.10, DoctrineBundle 3.4 |
+| Database | MySQL 8.4 LTS (8.4.13), default `caching_sha2_password` auth |
+| Web server | Nginx 1.30 (`nginx:1.30-alpine`) |
+| Tests | PHPUnit 13.4 |
+| Orchestration | Docker Engine inside WSL2 Ubuntu + Docker Compose |
+
+## Runtime topology
+```
+Windows browser ──► 127.0.0.1:8080 ─► nginx ──FastCGI php:9000──► php-fpm ──► db:3306 (MySQL)
+DBeaver ─────────► 127.0.0.1:3307 ─────────────────────────────────────────►
+```
+| Service | Image | Notes |
+|---|---|---|
+| `nginx` | `nginx:1.30-alpine` | serves `public/` read-only; only `index.php` is executed; `/healthz` for the health check |
+| `php` | built from `docker/php/Dockerfile` | runs as host UID/GID; source bind-mounted at `/var/www/html`; extensions: intl, pdo_mysql, zip (OPcache is built in) |
+| `db` | `mysql:8.4` | data in named volume `db_data` |
+
+One bridge network `app-network` (services reach each other by name). Ports are published on `127.0.0.1` only. Startup order via health checks: `db` → `php` → `nginx`. See [ADR-0001](decisions/0001-docker-development-environment.md).
+
+## Layout
+```
+compose.yaml, .env.docker.example   Docker Compose and its (synthetic) variables
+docker/{php,nginx}/                 Dockerfile, php.ini, php-fpm pool, Nginx vhost
+src/Entity, Enum, Repository        domain persistence layer
+src/Controller                      empty (no controllers yet)
+migrations/                         Doctrine migrations
+tests/Entity/                       unit + integration tests
+docs/                               this documentation
+```
+
+## Configuration
+`.env.docker` (ignored) feeds Compose; Compose builds `DATABASE_URL` and injects it into `php`, overriding the placeholder in `.env`. `.env.local` (ignored) holds `APP_SECRET`. Details: [ADR-0002](decisions/0002-environment-configuration-and-credentials.md).
+
+## Data model
+Table `charging_station` (entity `App\Entity\ChargingStation`): `id`, `name`, `serial_number` (**unique**), `address`, `max_power_kw` (double), `status` (varchar: `active|inactive|maintenance`, enum `StationStatus`), `created_at`, `updated_at`. All columns `NOT NULL`.
+Validation lives on the entity (not blank, length, positive power, unique serial). `updated_at` is refreshed by a `PreUpdate` callback. See [ADR-0003](decisions/0003-charging-station-data-model.md), [ADR-0004](decisions/0004-timestamps-with-lifecycle-callbacks.md), [ADR-0005](decisions/0005-ignore-messenger-table-in-schema-diff.md).
+
+## Testing
+PHPUnit runs inside the `php` container against a separate database `<MYSQL_DATABASE>_test` (Doctrine adds the suffix in the `test` environment). It needs a one-off grant, described in the README. Current suite: validation tests (no DB) and persistence tests (real MySQL).
+
+## Not implemented yet
+Web UI, controllers, REST API, authentication, Messenger workers/scheduled jobs, operators, charging sessions, external integrations, CI/CD, cloud infrastructure. The `webapp` pack installed Messenger, Mailer and Security packages, but none are configured or used. Status of each: [ROADMAP](ROADMAP.md).
