@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}New charging station{% endblock %}
+
+{% block body %}
+    <h1>New charging station</h1>
+
+    {{ include('station/_form.html.twig', {
+        submit_label: 'Create station',
+        cancel_url: path('app_station_index'),
+    }) }}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Page not found{% endblock %}
+
+{% block body %}
+    <h1>Page not found</h1>
+
+    <p>The page or charging station you asked for does not exist (anymore).</p>
+    <p><a href="{{ path('app_station_index') }}">Back to the list of charging stations</a></p>
+{% endblock %}

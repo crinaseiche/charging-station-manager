@@ -1,0 +1,43 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Charging stations{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>Charging stations</h1>
+        <a class="button" href="{{ path('app_station_new') }}">New station</a>
+    </div>
+
+    {% if stations is empty %}
+        <p class="empty">No charging stations yet. <a href="{{ path('app_station_new') }}">Create the first one.</a></p>
+    {% else %}
+        <table>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Serial number</th>
+                    <th>Address</th>
+                    <th class="number">Max power (kW)</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for station in stations %}
+                    <tr>
+                        <td><a href="{{ path('app_station_show', {id: station.id}) }}">{{ station.name }}</a></td>
+                        <td>{{ station.serialNumber }}</td>
+                        <td>{{ station.address }}</td>
+                        <td class="number">{{ station.maxPowerKw }}</td>
+                        <td><span class="badge badge-{{ station.status.value }}">{{ station.status.name }}</span></td>
+                        <td class="actions">
+                            <a href="{{ path('app_station_show', {id: station.id}) }}">View</a>
+                            <a href="{{ path('app_station_edit', {id: station.id}) }}">Edit</a>
+                            <a href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+{% endblock %}
