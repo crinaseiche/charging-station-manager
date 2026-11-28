@@ -1,0 +1,147 @@
+# Charging Station Manager
+
+Backend application for managing charging stations, operators, charging sessions and
+external integrations. All data is synthetic.
+
+**Stack:** PHP 8.5 (PHP-FPM) · Symfony 7.4 LTS (webapp) · MySQL 8.4 LTS · Nginx 1.30 · Docker Compose
+
+## Prerequisites
+
+- Windows with WSL2 and an Ubuntu distribution.
+- **Docker Engine installed directly inside WSL2 Ubuntu** (not Docker Desktop) with the Compose plugin.
+  Your WSL user must be allowed to use the daemon: `sudo usermod -aG docker $USER`, then restart the WSL session.
+  Check with `docker compose version`.
+- Keep the project inside the WSL filesystem (e.g. `~/Developer/...`), not under `/mnt/c`.
+  This gives correct file permissions and much faster bind mounts.
+- No PHP, Composer or MySQL is needed on the host.
+
+## Architecture
+
+| Service | Image | Host access |
+|---------|-------|-------------|
+| `nginx` | `nginx:1.30-alpine` | `http://localhost:8080` (bound to 127.0.0.1) |
+| `php`   | built from `docker/php/Dockerfile` (`php:8.5-fpm` + Composer) | none (FastCGI on port 9000, internal) |
+| `db`    | `mysql:8.4` | `127.0.0.1:3307` (bound to 127.0.0.1) |
+
+All services share the `app-network` Docker network and reach each other by service name (`php`, `db`).
+Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
+Database files live in the named volume `db_data`, which survives container recreation.
+Each service has a health check, and startup order is enforced: `db` → `php` → `nginx`.
+
+## Configuration
+
+| File | Committed | Purpose |
+|------|-----------|---------|
+| `.env.docker.example` | yes | Template of Docker Compose variables (synthetic values) |
+| `.env.docker` | **no** | Your local copy: host UID/GID, ports, database credentials |
+| `.env` | yes | Symfony defaults (only a placeholder `DATABASE_URL`) |
+| `.env.local` | **no** | Local Symfony overrides (`APP_SECRET`) |
+
+The real `DATABASE_URL` is built in `compose.yaml` from the `MYSQL_*` variables in `.env.docker` and passed to the
+`php` container as an environment variable. Symfony gives real environment variables priority over `.env` files,
+so the credentials are defined in exactly one place.
+
+**Always pass `--env-file .env.docker` to `docker compose`.**
+
+## First-time setup
+
+```bash
+# 1. Create your local Docker config and fill in your host UID/GID
+cp .env.docker.example .env.docker
+sed -i "s/^HOST_UID=.*/HOST_UID=$(id -u)/; s/^HOST_GID=.*/HOST_GID=$(id -g)/" .env.docker
+
+# 2. Create a local Symfony secret
+echo "APP_SECRET=$(openssl rand -hex 16)" > .env.local
+
+# 3. Build the PHP image and install dependencies
+docker compose --env-file .env.docker build
+docker compose --env-file .env.docker run --rm --no-deps php composer install
+
+# 4. Start everything and wait until all health checks pass
+docker compose --env-file .env.docker up -d --wait
+```
+
+`HOST_UID`/`HOST_GID` make the `php` container run as your WSL user, so files it creates
+(`vendor/`, `var/`, generated code) are owned by you and editable without `sudo`.
+
+Open <http://localhost:8080> in your Windows browser. Until routes exist, Symfony answers
+**HTTP 404** with its "Welcome to Symfony!" page. That is expected.
+
+## Start, stop, status
+
+```bash
+docker compose --env-file .env.docker up -d --wait     # start
+docker compose --env-file .env.docker ps               # status and health
+docker compose --env-file .env.docker logs -f nginx php db
+docker compose --env-file .env.docker stop             # stop, keep containers
+docker compose --env-file .env.docker down             # remove containers, KEEP database data
+docker compose --env-file .env.docker down -v          # DANGER: also deletes the database volume
+```
+
+## Database access (DBeaver on Windows)
+
+Create a MySQL connection with:
+
+| Setting | Value |
+|---------|-------|
+| Host | `127.0.0.1` |
+| Port | `3307` (`MYSQL_PORT` in `.env.docker`) |
+| Database | `charging_station_manager` |
+| User / password | `app` / `app_dev_password` (root: `root` / `root_dev_password`) |
+
+MySQL keeps its default `caching_sha2_password` authentication. On the first connection DBeaver may report
+"Public Key Retrieval is not allowed". Set the driver property `allowPublicKeyRetrieval=true` (local development only).
+
+Command-line client inside the container:
+
+```bash
+docker compose --env-file .env.docker exec db mysql -uapp -papp_dev_password charging_station_manager
+```
+
+## Common commands
+
+Everything runs inside the containers. Tip: `alias dc='docker compose --env-file .env.docker'`.
+
+```bash
+# Symfony console
+docker compose --env-file .env.docker exec php php bin/console about
+docker compose --env-file .env.docker exec php php bin/console cache:clear
+docker compose --env-file .env.docker exec php php bin/console dbal:run-sql "SELECT VERSION()"
+
+# Composer
+docker compose --env-file .env.docker exec php composer require <package>
+docker compose --env-file .env.docker exec php composer install
+
+# Doctrine migrations
+docker compose --env-file .env.docker exec php php bin/console doctrine:migrations:migrate
+
+# Tests
+docker compose --env-file .env.docker exec php php bin/phpunit
+
+# Shell inside the PHP container
+docker compose --env-file .env.docker exec php bash
+
+# Rebuild the PHP image after changing docker/php/*
+docker compose --env-file .env.docker build php
+docker compose --env-file .env.docker up -d --wait
+```
+
+If the stack is not running, use `run --rm --no-deps php` instead of `exec php` for commands that do not need the database.
+
+## Version control
+
+`composer.lock` and `symfony.lock` are committed so every machine installs identical dependency versions.
+Ignored: `vendor/`, `var/`, `.env.docker`, `.env.local`, `.idea/`, `.vscode/`.
+
+## Troubleshooting
+
+- **`permission denied ... docker.sock`**: your user is not in the `docker` group (see Prerequisites).
+- **`Set HOST_UID in .env.docker`**: complete step 1 of the setup and pass `--env-file .env.docker`.
+- **Port already in use**: change `NGINX_PORT` or `MYSQL_PORT` in `.env.docker`, then run `up -d` again.
+- **Files owned by root**: `HOST_UID`/`HOST_GID` were empty or wrong when the container was created. Fix `.env.docker` and recreate.
+- **php container unhealthy**: `docker compose --env-file .env.docker logs php`.
+
+## Security notes
+
+All credentials are synthetic and for local development only. Ports are published on `127.0.0.1` only,
+containers are unprivileged, and the Docker socket is never mounted into a container.
