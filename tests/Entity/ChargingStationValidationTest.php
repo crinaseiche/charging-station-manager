@@ -49,6 +49,6 @@ final class ChargingStationValidationTest extends KernelTestCase
         $violations = $this->validator->validate($station);
 
         self::assertCount(1, $violations);
-        self::assertSame($expectedProperty, $violations[0]->getPropertyPath());
+        self::assertSame($expectedProperty, $violations->get(0)->getPropertyPath());
     }
 }

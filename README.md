@@ -142,6 +142,28 @@ docker compose --env-file .env.docker exec php php bin/console doctrine:migratio
 
 Run the migrate command again after adding new migrations, before running the tests.
 
+## Quality checks
+
+The same checks run in GitHub Actions (pull requests to `main`, pushes to `main`) and locally in Docker, through Composer scripts:
+
+```bash
+docker compose --env-file .env.docker exec php composer ci   # everything, in order (about 10 seconds)
+```
+
+Single checks (`docker compose --env-file .env.docker exec php composer <script>`):
+
+| Script | Check |
+|---|---|
+| `validate:composer` / `audit:security` | `composer validate --strict` / known vulnerabilities in locked packages |
+| `lint:php` | PHP syntax |
+| `cs:check` | code style (PHP CS Fixer, read-only); `cs:fix` applies fixes locally |
+| `lint:yaml` / `lint:twig` / `lint:container` | YAML, Twig, Symfony service container |
+| `stan` | PHPStan level 8 (Symfony and Doctrine extensions) |
+| `db:migrate-check` | drops and recreates the **test** database, runs migrations, validates the schema |
+| `test` | PHPUnit |
+
+These need the test database setup from the section below. `db:migrate-check` only ever drops the test database: a guard script aborts unless the resolved database name ends with `_test`.
+
 ## Documentation
 
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): task status and next steps

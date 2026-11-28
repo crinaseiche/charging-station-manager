@@ -73,6 +73,7 @@ final class ChargingStationPersistenceTest extends KernelTestCase
 
         $reloaded = $this->entityManager->find(ChargingStation::class, $station->getId());
 
+        self::assertInstanceOf(ChargingStation::class, $reloaded);
         self::assertEqualsWithDelta(time(), $reloaded->getCreatedAt()->getTimestamp(), 5);
         self::assertEquals($reloaded->getCreatedAt(), $reloaded->getUpdatedAt());
     }
@@ -113,6 +114,6 @@ final class ChargingStationPersistenceTest extends KernelTestCase
         $violations = self::getContainer()->get(ValidatorInterface::class)->validate($this->createStation('SN-DUP'));
 
         self::assertCount(1, $violations);
-        self::assertSame('serialNumber', $violations[0]->getPropertyPath());
+        self::assertSame('serialNumber', $violations->get(0)->getPropertyPath());
     }
 }

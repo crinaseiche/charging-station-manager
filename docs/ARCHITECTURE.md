@@ -12,6 +12,8 @@ Versions are as of 2026-11-28; `composer.lock` and `compose.yaml` are authoritat
 | Database | MySQL 8.4 LTS (8.4.13), default `caching_sha2_password` auth |
 | Web server | Nginx 1.30 (`nginx:1.30-alpine`) |
 | Tests | PHPUnit 13.4 |
+| Quality | PHP CS Fixer 3.95, PHPStan 2.3 (level 8) with Symfony and Doctrine extensions |
+| CI | GitHub Actions (`.github/workflows/ci.yml`) |
 | Orchestration | Docker Engine inside WSL2 Ubuntu + Docker Compose |
 
 ## Runtime topology
@@ -35,6 +37,8 @@ src/Entity, Enum, Repository        domain persistence layer
 src/Controller                      empty (no controllers yet)
 migrations/                         Doctrine migrations
 tests/Entity/                       unit + integration tests
+.github/workflows/ci.yml            CI pipeline
+.php-cs-fixer.dist.php, phpstan.dist.neon   quality tool configuration
 docs/                               this documentation
 ```
 
@@ -48,5 +52,8 @@ Validation lives on the entity (not blank, length, positive power, unique serial
 ## Testing
 PHPUnit runs inside the `php` container against a separate database `<MYSQL_DATABASE>_test` (Doctrine adds the suffix in the `test` environment). It needs a one-off grant, described in the README. Current suite: validation tests (no DB) and persistence tests (real MySQL).
 
+## Quality checks and CI
+Every check is a Composer script, run identically locally (`docker compose --env-file .env.docker exec php composer ci`) and in GitHub Actions: strict `composer.json` validation, security audit, PHP syntax, code style (read-only), YAML/Twig/container linting, PHPStan level 8, migrations on a freshly created test database plus schema validation, PHPUnit. CI runs on pull requests to `main` and pushes to `main` as two parallel jobs (static checks; database and tests with a MySQL 8.4 service). Rationale: [ADR-0006](decisions/0006-ci-with-composer-scripts-and-github-actions.md).
+
 ## Not implemented yet
-Web UI, controllers, REST API, authentication, Messenger workers/scheduled jobs, operators, charging sessions, external integrations, CI/CD, cloud infrastructure. The `webapp` pack installed Messenger, Mailer and Security packages, but none are configured or used. Status of each: [ROADMAP](ROADMAP.md).
+Web UI, controllers, REST API, authentication, Messenger workers/scheduled jobs, operators, charging sessions, external integrations, continuous deployment, cloud infrastructure. The `webapp` pack installed Messenger, Mailer and Security packages, but none are configured or used. Status of each: [ROADMAP](ROADMAP.md).

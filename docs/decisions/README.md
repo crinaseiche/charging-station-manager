@@ -9,3 +9,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0003](0003-charging-station-data-model.md) | Charging station data model | Accepted | 002.1 |
 | [0004](0004-timestamps-with-lifecycle-callbacks.md) | Timestamps with lifecycle callbacks | Accepted | 002.1 |
 | [0005](0005-ignore-messenger-table-in-schema-diff.md) | Ignore the Messenger table in schema diffs | Accepted | 002.1 |
+| [0006](0006-ci-with-composer-scripts-and-github-actions.md) | CI with Composer scripts and GitHub Actions | Accepted | 002.1.2 |

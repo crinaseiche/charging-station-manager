@@ -1,12 +1,12 @@
 {
-    "name": "symfony/skeleton",
+    "name": "crinaseiche/charging-station-manager",
     "type": "project",
     "license": "MIT",
-    "description": "A minimal Symfony project recommended to create bare bones applications",
+    "description": "E-mobility back office for managing charging stations, operators and charging sessions (Symfony 7.4, PHP 8.5, MySQL 8.4). Synthetic data only; learning project.",
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.5",
         "ext-ctype": "*",
         "ext-iconv": "*",
         "doctrine/doctrine-bundle": "^3.4",
@@ -47,6 +47,10 @@
         "twig/twig": "^2.12|^3.0"
     },
     "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.3",
+        "phpstan/phpstan-doctrine": "^2.1",
+        "phpstan/phpstan-symfony": "^2.1",
         "phpunit/phpunit": "^13.4",
         "symfony/browser-kit": "7.4.*",
         "symfony/css-selector": "7.4.*",
@@ -95,7 +99,57 @@
         ],
         "post-update-cmd": [
             "@auto-scripts"
+        ],
+        "validate:composer": "@composer validate --strict",
+        "audit:security": "@composer audit --locked",
+        "lint:php": "find src tests config migrations public -name '*.php' -print0 | xargs -0 -n1 -P4 php -d display_errors=stderr -l > /dev/null",
+        "cs:check": "php-cs-fixer fix --dry-run --diff --using-cache=no",
+        "cs:fix": "php-cs-fixer fix",
+        "lint:yaml": "@php bin/console lint:yaml config --parse-tags --env=test",
+        "lint:twig": "@php bin/console lint:twig templates --env=test",
+        "cache:warmup:test": "@php bin/console cache:warmup --env=test",
+        "lint:container": [
+            "@cache:warmup:test",
+            "@php bin/console lint:container --env=test"
+        ],
+        "stan": [
+            "@cache:warmup:test",
+            "phpstan analyse --memory-limit=1G"
+        ],
+        "db:migrate-check": [
+            "@php tests/guard-test-database.php",
+            "@php bin/console doctrine:database:drop --if-exists --force --env=test",
+            "@php bin/console doctrine:database:create --env=test",
+            "@php bin/console doctrine:migrations:migrate --no-interaction --env=test",
+            "@php bin/console doctrine:schema:validate --env=test"
+        ],
+        "test": "@php bin/phpunit",
+        "ci": [
+            "@validate:composer",
+            "@audit:security",
+            "@lint:php",
+            "@cs:check",
+            "@lint:yaml",
+            "@lint:twig",
+            "@lint:container",
+            "@stan",
+            "@db:migrate-check",
+            "@test"
         ]
+    },
+    "scripts-descriptions": {
+        "validate:composer": "Validate composer.json (strict)",
+        "audit:security": "Check locked dependencies for known vulnerabilities",
+        "lint:php": "Check PHP syntax of all project files",
+        "cs:check": "Check code style (dry run, never modifies files)",
+        "cs:fix": "Fix code style (local use only)",
+        "lint:yaml": "Validate YAML configuration",
+        "lint:twig": "Validate Twig templates",
+        "lint:container": "Validate the Symfony service container",
+        "stan": "Run PHPStan static analysis (level 8)",
+        "db:migrate-check": "Run migrations on a clean test database and validate the schema",
+        "test": "Run PHPUnit",
+        "ci": "Run every CI check in order"
     },
     "conflict": {
         "symfony/symfony": "*"
