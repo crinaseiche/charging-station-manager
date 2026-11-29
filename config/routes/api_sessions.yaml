@@ -1,0 +1,26 @@
+# Routes of the sessions API (version 1), declared in YAML instead of #[Route] attributes.
+# Same information as an attribute: path, name, HTTP methods, requirements and the controller method.
+# Use "bin/console debug:router" to list them next to the attribute routes of the stations API.
+api_v1_session_list:
+    path: /api/v1/sessions
+    controller: App\Controller\Api\V1\SessionController::list
+    methods: [GET]
+
+api_v1_session_show:
+    path: /api/v1/sessions/{id}
+    controller: App\Controller\Api\V1\SessionController::show
+    methods: [GET]
+    requirements: { id: '\d+' }
+
+api_v1_session_start:
+    path: /api/v1/stations/{id}/sessions
+    controller: App\Controller\Api\V1\SessionController::start
+    methods: [POST]
+    # At most 18 digits: a longer number cannot be an int id and would be a TypeError, not a 404.
+    requirements: { id: '\d{1,18}' }
+
+api_v1_session_stop:
+    path: /api/v1/sessions/{id}/stop
+    controller: App\Controller\Api\V1\SessionController::stop
+    methods: [POST]
+    requirements: { id: '\d+' }

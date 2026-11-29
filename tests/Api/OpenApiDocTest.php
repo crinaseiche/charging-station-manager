@@ -33,10 +33,14 @@ final class OpenApiDocTest extends WebTestCase
 
         self::assertSame([
             'DELETE /api/v1/stations/{id}',
+            'GET /api/v1/sessions',
+            'GET /api/v1/sessions/{id}',
             'GET /api/v1/stations',
             'GET /api/v1/stations/{id}',
             'PATCH /api/v1/stations/{id}',
+            'POST /api/v1/sessions/{id}/stop',
             'POST /api/v1/stations',
+            'POST /api/v1/stations/{id}/sessions',
             'PUT /api/v1/stations/{id}',
         ], $operations);
     }

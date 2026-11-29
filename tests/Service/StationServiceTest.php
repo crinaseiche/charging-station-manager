@@ -6,8 +6,10 @@ namespace App\Tests\Service;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
+use App\Repository\ChargingSessionRepository;
 use App\Service\DuplicateSerialNumberException;
 use App\Service\StationService;
+use App\Service\Transactions;
 use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Query;
@@ -32,7 +34,12 @@ final class StationServiceTest extends TestCase
         $entityManager = $this->createStub(EntityManagerInterface::class);
         $entityManager->method('flush')->willThrowException(new UniqueConstraintViolationException($driverException, new Query('INSERT', [], [])));
 
-        $service = new StationService($entityManager, $this->createStub(ValidatorInterface::class));
+        $service = new StationService(
+            $entityManager,
+            $this->createStub(ValidatorInterface::class),
+            $this->createStub(ChargingSessionRepository::class),
+            new Transactions($entityManager),
+        );
 
         $this->expectException(DuplicateSerialNumberException::class);
         $service->add(new ChargingStation('Name', 'SN-1', 'Address', 11.0, StationStatus::Active));

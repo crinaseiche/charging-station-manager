@@ -24,6 +24,8 @@ final class StationControllerTest extends WebTestCase
         // A real browser sends this header; the test client has to do it explicitly.
         $this->client->setServerParameter('HTTP_ORIGIN', 'http://localhost');
 
+        // Sessions first: they reference stations (foreign key).
+        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_session');
         $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_station');
     }
 

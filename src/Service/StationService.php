@@ -6,7 +6,10 @@ namespace App\Service;
 
 use App\Api\StationInput;
 use App\Entity\ChargingStation;
+use App\Repository\ChargingSessionRepository;
+use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
@@ -27,6 +30,8 @@ final class StationService
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ValidatorInterface $validator,
+        private readonly ChargingSessionRepository $sessions,
+        private readonly Transactions $transactions,
     ) {
     }
 
@@ -82,10 +87,29 @@ final class StationService
         $this->applyAndSave($station, $input);
     }
 
+    /**
+     * Deletes a station that has no charging sessions.
+     *
+     * The station row is locked like SessionService::start() does, so a delete and a session start for
+     * the same station cannot interleave. The foreign key (ON DELETE RESTRICT) is the safety net behind it.
+     *
+     * @throws StationHasSessionsException
+     */
     public function delete(ChargingStation $station): void
     {
-        $this->entityManager->remove($station);
-        $this->entityManager->flush();
+        try {
+            $this->transactions->run(function () use ($station): void {
+                $this->entityManager->lock($station, LockMode::PESSIMISTIC_WRITE);
+
+                if ($this->sessions->existsForStation($station)) {
+                    throw new StationHasSessionsException();
+                }
+
+                $this->entityManager->remove($station);
+            });
+        } catch (ForeignKeyConstraintViolationException $e) {
+            throw new StationHasSessionsException($e);
+        }
     }
 
     private function applyAndSave(ChargingStation $station, StationInput $input): void

@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\EventListener;
 
 use App\Api\ApiProblem;
-use App\Service\DuplicateSerialNumberException;
+use App\Service\ConflictException;
+use App\Service\StationNotFoundException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -48,8 +49,10 @@ final class ApiExceptionListener
                 $exception->getExtraAttributes(),
             ));
             $problem = $this->problem(Response::HTTP_UNPROCESSABLE_ENTITY, 'The request data is invalid.', $violations);
-        } elseif ($exception instanceof DuplicateSerialNumberException) {
+        } elseif ($exception instanceof ConflictException) {
             $problem = $this->problem(Response::HTTP_CONFLICT, $exception->getMessage());
+        } elseif ($exception instanceof StationNotFoundException) {
+            $problem = $this->problem(Response::HTTP_NOT_FOUND, 'The requested resource was not found.');
         } elseif ($exception instanceof HttpExceptionInterface) {
             $status = $exception->getStatusCode();
             // The default 404 message names internal classes, so it is replaced.
