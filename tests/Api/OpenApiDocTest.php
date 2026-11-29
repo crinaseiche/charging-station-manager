@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Api;
 
+use App\Tests\Support\Authentication;
+use App\Tests\Support\CleansDatabase;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
@@ -12,9 +15,21 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class OpenApiDocTest extends WebTestCase
 {
-    public function testTheOpenApiDocumentDescribesEveryOperation(): void
+    use Authentication;
+    use CleansDatabase;
+
+    private function signedInClient(): \Symfony\Bundle\FrameworkBundle\KernelBrowser
     {
         $client = self::createClient();
+        $this->cleanDatabase(self::getContainer()->get(EntityManagerInterface::class)->getConnection());
+        $this->loginAs($client, 'ROLE_VIEWER');
+
+        return $client;
+    }
+
+    public function testTheOpenApiDocumentDescribesEveryOperation(): void
+    {
+        $client = $this->signedInClient();
         $client->request('GET', '/api/doc.json');
 
         self::assertResponseIsSuccessful();
@@ -33,12 +48,15 @@ final class OpenApiDocTest extends WebTestCase
 
         self::assertSame([
             'DELETE /api/v1/stations/{id}',
+            'GET /api/v1/auth/me',
             'GET /api/v1/sessions',
             'GET /api/v1/sessions/{id}',
             'GET /api/v1/sessions/{id}/payment',
             'GET /api/v1/stations',
             'GET /api/v1/stations/{id}',
             'PATCH /api/v1/stations/{id}',
+            'POST /api/v1/auth/logout',
+            'POST /api/v1/auth/token',
             'POST /api/v1/sessions/{id}/stop',
             'POST /api/v1/stations',
             'POST /api/v1/stations/{id}/sessions',
@@ -48,7 +66,7 @@ final class OpenApiDocTest extends WebTestCase
 
     public function testSwaggerUiIsServed(): void
     {
-        $client = self::createClient();
+        $client = $this->signedInClient();
         $client->request('GET', '/api/doc');
 
         self::assertResponseIsSuccessful();

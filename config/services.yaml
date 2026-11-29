@@ -11,6 +11,8 @@ parameters:
     # Price in cents per kWh (1..10000) and a 3-letter currency code.
     app.tariff.price_cents_per_kwh: 35
     app.tariff.currency: EUR
+    # Lifetime of an API token (seconds).
+    app.api_token.ttl_seconds: 3600
 
 services:
     # default configuration for services in *this* file

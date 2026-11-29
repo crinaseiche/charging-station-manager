@@ -122,6 +122,11 @@ td.actions a {
     color: var(--accent);
 }
 
+.site-header .user {
+    margin-left: auto;
+    font-size: 0.9rem;
+}
+
 .badge-completed,
 .badge-payment-pending,
 .badge-inactive {
@@ -166,6 +171,7 @@ form label {
 }
 
 form input[type="text"],
+form input[type="password"],
 form input[type="number"],
 form select {
     width: 100%;

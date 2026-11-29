@@ -8,6 +8,7 @@ use App\Entity\ChargingStation;
 use App\Form\ChargingStationType;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\ChargingStationRepository;
+use App\Security\Voter\StationVoter;
 use App\Service\DuplicateSerialNumberException;
 use App\Service\StationHasSessionsException;
 use App\Service\StationService;
@@ -18,6 +19,7 @@ use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * Web interface for managing charging stations (list, create, show, edit, delete).
@@ -73,6 +75,7 @@ final class StationController extends AbstractController
     }
 
     #[Route('/{id<\d+>}/edit', name: 'app_station_edit', methods: ['GET', 'POST'])]
+    #[IsGranted(StationVoter::EDIT, subject: 'station')]
     public function edit(ChargingStation $station, Request $request, EntityManagerInterface $entityManager): Response
     {
         $form = $this->createForm(ChargingStationType::class, $station, ['is_edit' => true]);
@@ -92,6 +95,7 @@ final class StationController extends AbstractController
      * GET shows the confirmation page and never deletes anything. POST deletes, protected by a CSRF token.
      */
     #[Route('/{id<\d+>}/delete', name: 'app_station_delete', methods: ['GET', 'POST'])]
+    #[IsGranted(StationVoter::DELETE, subject: 'station')]
     public function delete(ChargingStation $station, Request $request, StationService $stations): Response
     {
         if ($request->isMethod('POST')) {

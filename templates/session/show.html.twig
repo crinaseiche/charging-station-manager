@@ -54,7 +54,7 @@
         </dl>
     {% endif %}
 
-    {% if session.status.value == 'active' %}
+    {% if session.status.value == 'active' and is_granted('ROLE_OPERATOR') %}
         <form method="post" action="{{ path('app_session_stop', {id: session.id}) }}">
             <input type="hidden" name="_token" value="{{ csrf_token('stop-session-' ~ session.id) }}">
             <div>

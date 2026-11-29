@@ -6,6 +6,7 @@ namespace App\Tests\Controller;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
+use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -16,6 +17,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class StationControllerTest extends WebTestCase
 {
+    use Authentication;
     use CleansDatabase;
 
     private KernelBrowser $client;
@@ -28,6 +30,7 @@ final class StationControllerTest extends WebTestCase
         $this->client->setServerParameter('HTTP_ORIGIN', 'http://localhost');
 
         $this->cleanDatabase($this->entityManager()->getConnection());
+        $this->loginAs($this->client);
     }
 
     private function entityManager(): EntityManagerInterface

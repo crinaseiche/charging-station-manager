@@ -8,6 +8,7 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -18,6 +19,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SessionControllerTest extends WebTestCase
 {
+    use Authentication;
     use CleansDatabase;
 
     private KernelBrowser $client;
@@ -26,6 +28,7 @@ final class SessionControllerTest extends WebTestCase
     {
         $this->client = self::createClient();
         $this->cleanDatabase($this->entityManager()->getConnection());
+        $this->loginAs($this->client);
     }
 
     private function entityManager(): EntityManagerInterface

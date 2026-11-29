@@ -1,0 +1,10 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Not allowed{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>Not allowed</h1>
+    </div>
+    <p class="empty">Your account does not have permission to do this. <a href="{{ path('app_station_index') }}">Back to the stations.</a></p>
+{% endblock %}

@@ -19,8 +19,11 @@
             <nav>
                 <a href="{{ path('app_station_index') }}">Stations</a>
                 <a href="{{ path('app_session_index') }}">Sessions</a>
-                <a href="{{ path('app_station_new') }}">New station</a>
+                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('app_station_new') }}">New station</a>{% endif %}
             </nav>
+            {% if is_granted('IS_AUTHENTICATED') %}
+                <span class="user">{{ app.user.userIdentifier }} <a href="{{ path('app_logout') }}">Sign out</a></span>
+            {% endif %}
         </header>
         <main>
             {% for type, messages in app.flashes %}

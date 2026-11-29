@@ -1,31 +1,83 @@
 security:
+    # Roles form a ladder: an admin can do everything an operator can, an operator everything a viewer can.
+    role_hierarchy:
+        ROLE_OPERATOR: [ROLE_VIEWER]
+        ROLE_ADMIN: [ROLE_OPERATOR]
+
     # https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
     password_hashers:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
 
-    # https://symfony.com/doc/current/security.html#loading-the-user-the-user-provider
+    # A user provider tells Symfony how to load a user again from the identifier it kept (the e-mail address).
     providers:
-        users_in_memory: { memory: null }
+        app_user_provider:
+            entity:
+                class: App\Entity\User
+                property: email
 
+    # A firewall is chosen by the FIRST pattern that matches the request path. Each one has its own
+    # authenticators, its own session policy and its own response to "not logged in".
     firewalls:
         dev:
             # Ensure dev tools and static assets are always allowed
             pattern: ^/(_profiler(/|$)|(_wdt|assets|build)/)
             security: false
+
+        # REST API: no session, no cookies. The client proves who it is on EVERY request with
+        # "Authorization: Bearer <token>". Tokens are obtained with POST /api/v1/auth/token (json_login).
+        api:
+            pattern: ^/api/v1
+            stateless: true
+            provider: app_user_provider
+            entry_point: App\Security\ApiProblemSecurityHandler
+            access_denied_handler: App\Security\ApiProblemSecurityHandler
+            json_login:
+                check_path: api_auth_token_create
+                username_path: email
+                password_path: password
+                success_handler: App\Security\ApiTokenSuccessHandler
+                failure_handler: App\Security\ApiProblemSecurityHandler
+            access_token:
+                token_handler: App\Security\ApiTokenHandler
+                failure_handler: App\Security\ApiProblemSecurityHandler
+            # Brute-force protection: 5 failed logins per e-mail + IP in 5 minutes, then HTTP 429.
+            login_throttling:
+                max_attempts: 5
+                interval: '5 minutes'
+
+        # Web interface and Swagger UI: session cookie after a login form.
         main:
             lazy: true
-            provider: users_in_memory
+            provider: app_user_provider
+            form_login:
+                login_path: app_login
+                check_path: app_login
+                enable_csrf: true
+                default_target_path: app_station_index
+            logout:
+                path: app_logout
+                target: app_login
+            login_throttling:
+                max_attempts: 5
+                interval: '5 minutes'
 
-            # Activate different ways to authenticate:
-            # https://symfony.com/doc/current/security.html#the-firewall
-
-            # https://symfony.com/doc/current/security/impersonating_user.html
-            # switch_user: true
-
-    # Note: Only the *first* matching rule is applied
+    # Coarse rules by URL and method, checked before the controller runs. Only the FIRST matching rule applies,
+    # so the specific rules come first. Finer rules (one object, for example a station) are voters.
     access_control:
-        # - { path: ^/admin, roles: ROLE_ADMIN }
-        # - { path: ^/profile, roles: ROLE_USER }
+        - { path: ^/api/v1/auth/token$, methods: [POST], roles: PUBLIC_ACCESS }
+        - { path: ^/login$, roles: PUBLIC_ACCESS }
+        # Creating stations is for admins only.
+        - { path: ^/api/v1/stations$, methods: [POST], roles: ROLE_ADMIN }
+        - { path: ^/stations/new$, roles: ROLE_ADMIN }
+        # Changing things is for operators (and admins); voters decide per station.
+        - { path: '^/api/v1/stations/\d+$', methods: [PUT, PATCH, DELETE], roles: ROLE_OPERATOR }
+        - { path: '^/api/v1/(stations/\d+/sessions|sessions/\d+/stop)$', methods: [POST], roles: ROLE_OPERATOR }
+        - { path: '^/stations/\d+/(edit|delete|sessions)$', roles: ROLE_OPERATOR }
+        - { path: '^/sessions/\d+/stop$', roles: ROLE_OPERATOR }
+        # Everything else needs a signed-in user (reading is for viewers, operators and admins).
+        - { path: ^/api/v1, roles: ROLE_VIEWER }
+        - { path: ^/api/doc, roles: ROLE_VIEWER }
+        - { path: ^/, roles: ROLE_VIEWER }
 
 when@test:
     security:

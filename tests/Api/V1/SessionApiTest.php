@@ -8,6 +8,7 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,14 +20,17 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SessionApiTest extends WebTestCase
 {
+    use Authentication;
     use CleansDatabase;
 
     private KernelBrowser $client;
+    private string $authorization;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
         $this->cleanDatabase($this->entityManager()->getConnection());
+        $this->authorization = $this->bearerFor($this->createUser('ROLE_ADMIN'));
     }
 
     private function entityManager(): EntityManagerInterface
@@ -51,7 +55,7 @@ final class SessionApiTest extends WebTestCase
     private function api(string $method, string $uri, array|string|null $body = null): array
     {
         $content = \is_array($body) ? json_encode($body, \JSON_THROW_ON_ERROR) : $body;
-        $this->client->request($method, $uri, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], $content);
+        $this->client->request($method, $uri, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => $this->authorization], $content);
         $raw = (string) $this->client->getResponse()->getContent();
 
         return '' === $raw ? [] : json_decode($raw, true, 512, \JSON_THROW_ON_ERROR);
@@ -395,7 +399,7 @@ final class SessionApiTest extends WebTestCase
     {
         $count = function (): int {
             $this->client->enableProfiler();
-            $this->client->request('GET', '/api/v1/sessions', [], [], ['HTTP_ACCEPT' => 'application/json']);
+            $this->client->request('GET', '/api/v1/sessions', [], [], ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => $this->authorization]);
             self::assertResponseIsSuccessful();
             $profile = $this->client->getProfile();
             self::assertInstanceOf(\Symfony\Component\HttpKernel\Profiler\Profile::class, $profile);

@@ -6,6 +6,7 @@ namespace App\Tests\Api\V1;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
+use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -17,16 +18,19 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class StationApiTest extends WebTestCase
 {
+    use Authentication;
     use CleansDatabase;
 
     private const URL = '/api/v1/stations';
 
     private KernelBrowser $client;
+    private string $authorization;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
         $this->cleanDatabase($this->entityManager()->getConnection());
+        $this->authorization = $this->bearerFor($this->createUser('ROLE_ADMIN'));
     }
 
     private function entityManager(): EntityManagerInterface
@@ -58,7 +62,7 @@ final class StationApiTest extends WebTestCase
     private function api(string $method, string $uri, array|string|null $body = null, string $contentType = 'application/json'): array
     {
         $content = \is_array($body) ? json_encode($body, \JSON_THROW_ON_ERROR) : $body;
-        $this->client->request($method, $uri, [], [], ['CONTENT_TYPE' => $contentType, 'HTTP_ACCEPT' => 'application/json'], $content);
+        $this->client->request($method, $uri, [], [], ['CONTENT_TYPE' => $contentType, 'HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => $this->authorization], $content);
 
         $raw = (string) $this->client->getResponse()->getContent();
 
