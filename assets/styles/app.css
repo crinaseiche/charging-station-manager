@@ -123,10 +123,13 @@ td.actions a {
 }
 
 .badge-completed,
+.badge-payment-pending,
 .badge-inactive {
     color: var(--muted);
 }
 
+.badge-payment-failed,
+.badge-payment-declined,
 .badge-maintenance {
     color: #8a5a00;
 }

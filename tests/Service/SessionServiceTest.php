@@ -8,10 +8,12 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Service\CostCalculator;
+use App\Service\PaymentService;
 use App\Service\SessionConflictException;
 use App\Service\SessionService;
 use App\Service\StationService;
 use App\Service\Transactions;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
@@ -24,6 +26,8 @@ use Symfony\Component\Clock\Clock;
  */
 final class SessionServiceTest extends KernelTestCase
 {
+    use CleansDatabase;
+
     private EntityManagerInterface $entityManager;
     private SessionService $service;
 
@@ -35,9 +39,7 @@ final class SessionServiceTest extends KernelTestCase
         self::assertInstanceOf(SessionService::class, $service);
         $this->service = $service;
 
-        $connection = $this->entityManager->getConnection();
-        $connection->executeStatement('DELETE FROM charging_session');
-        $connection->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager->getConnection());
     }
 
     private function createStation(): ChargingStation
@@ -133,9 +135,33 @@ final class SessionServiceTest extends KernelTestCase
             $this->entityManager->getRepository(ChargingSession::class),
             new CostCalculator(),
             new Transactions($this->entityManager),
+            self::getContainer()->get(PaymentService::class),
             new Clock(),
             ChargingSession::MAX_PRICE_CENTS_PER_KWH + 1,
             'EUR',
         );
+    }
+
+    public function testASecondStopOfTheSameSessionIsAConflictNotAServerError(): void
+    {
+        $station = $this->createStation();
+        $session = $this->service->start((int) $station->getId(), 0);
+        $this->service->stop($session, 5000);
+
+        // Simulate a request that read the session BEFORE the first stop committed: its in-memory copy
+        // still says "active". (Without the row lock + re-check, the second stop would run into the
+        // unique payment per session and end as a database error.)
+        $copy = new \ReflectionProperty(ChargingSession::class, 'status');
+        $copy->setValue($session, \App\Enum\SessionStatus::Active);
+
+        try {
+            $this->service->stop($session, 6000);
+            self::fail('The second stop must be refused.');
+        } catch (SessionConflictException $e) {
+            self::assertSame('The charging session is already completed.', $e->getMessage());
+        }
+
+        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM payment'));
+        self::assertSame(5000, (int) $this->entityManager->getConnection()->fetchOne('SELECT meter_stop_wh FROM charging_session'));
     }
 }

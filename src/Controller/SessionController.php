@@ -7,6 +7,8 @@ namespace App\Controller;
 use App\Api\SessionListQuery;
 use App\Entity\ChargingSession;
 use App\Repository\ChargingSessionRepository;
+use App\Repository\InvoiceRepository;
+use App\Repository\PaymentRepository;
 use App\Service\ConflictException;
 use App\Service\SessionService;
 use App\Service\StationNotFoundException;
@@ -31,9 +33,15 @@ final class SessionController extends AbstractController
     }
 
     #[Route('/sessions/{id<\d+>}', name: 'app_session_show', methods: ['GET'])]
-    public function show(ChargingSession $session): Response
+    public function show(ChargingSession $session, PaymentRepository $payments, InvoiceRepository $invoices): Response
     {
-        return $this->render('session/show.html.twig', ['session' => $session]);
+        $payment = $payments->findForSession($session);
+
+        return $this->render('session/show.html.twig', [
+            'session' => $session,
+            'payment' => $payment,
+            'invoice' => null === $payment ? null : $invoices->findForPayment($payment),
+        ]);
     }
 
     #[Route('/stations/{id<\d{1,18}>}/sessions', name: 'app_session_start', methods: ['POST'])]

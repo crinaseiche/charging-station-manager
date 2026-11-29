@@ -8,6 +8,7 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -17,14 +18,14 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SessionControllerTest extends WebTestCase
 {
+    use CleansDatabase;
+
     private KernelBrowser $client;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
-        $connection = $this->entityManager()->getConnection();
-        $connection->executeStatement('DELETE FROM charging_session');
-        $connection->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager()->getConnection());
     }
 
     private function entityManager(): EntityManagerInterface
@@ -147,6 +148,30 @@ final class SessionControllerTest extends WebTestCase
         self::assertSelectorTextContains('.details', '0.35 EUR per kWh');
         self::assertSelectorNotExists('button:contains("Stop session")');
         self::assertSame(893, $this->onlySession()->getCostCents());
+    }
+
+    public function testTheSessionPageShowsThePaymentAndTheInvoiceOnceTheWorkerHasRun(): void
+    {
+        $station = $this->createStation();
+        $this->startOnPage($station, '0');
+        $session = $this->onlySession();
+        $crawler = $this->client->request('GET', '/sessions/'.$session->getId());
+        $this->client->submit($crawler->selectButton('Stop session')->form(['meterStopWh' => '25500']));
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('main', 'Payment');
+        self::assertSelectorTextContains('.badge-payment-pending', 'Pending');
+        self::assertSelectorExists('meta[http-equiv="refresh"]');
+
+        // Play the worker (the in-memory queue is emptied after each HTTP request, so hand the message over by id).
+        $bus = self::getContainer()->get(\Symfony\Component\Messenger\MessageBusInterface::class);
+        $paymentId = (int) $this->entityManager()->getConnection()->fetchOne('SELECT id FROM payment');
+        $bus->dispatch(new \Symfony\Component\Messenger\Envelope(new \App\Message\ProcessPayment($paymentId), [new \Symfony\Component\Messenger\Stamp\ReceivedStamp('async')]));
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('.badge-payment-succeeded', 'Succeeded');
+        self::assertSelectorTextContains('main', 'INV-');
+        self::assertSelectorNotExists('meta[http-equiv="refresh"]');
     }
 
     public function testStoppingBelowTheStartReadingShowsAnError(): void

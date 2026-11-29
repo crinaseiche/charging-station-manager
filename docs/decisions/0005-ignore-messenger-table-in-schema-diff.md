@@ -1,6 +1,6 @@
 # ADR-0005: Ignore the Messenger table in schema diffs
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0010](0010-asynchronous-payments-with-messenger.md)
 - **Date:** 2026-11-28
 - **Task:** [002.1](../features/002.1-charging-station-persistence.md)
 

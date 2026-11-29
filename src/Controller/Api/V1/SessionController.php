@@ -6,6 +6,7 @@ namespace App\Controller\Api\V1;
 
 use App\Api\ApiProblem;
 use App\Api\PageMeta;
+use App\Api\PaymentView;
 use App\Api\SessionListQuery;
 use App\Api\SessionPage;
 use App\Api\SessionView;
@@ -13,6 +14,8 @@ use App\Api\StartSessionInput;
 use App\Api\StopSessionInput;
 use App\Entity\ChargingSession;
 use App\Repository\ChargingSessionRepository;
+use App\Repository\InvoiceRepository;
+use App\Repository\PaymentRepository;
 use App\Service\SessionService;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
@@ -38,6 +41,8 @@ final class SessionController extends AbstractController
     public function __construct(
         private readonly ChargingSessionRepository $repository,
         private readonly SessionService $sessions,
+        private readonly PaymentRepository $payments,
+        private readonly InvoiceRepository $invoices,
     ) {
     }
 
@@ -56,6 +61,15 @@ final class SessionController extends AbstractController
     public function show(ChargingSession $session): JsonResponse
     {
         return $this->json(SessionView::fromEntity($session));
+    }
+
+    #[OA\Get(summary: 'Get the payment of a session', description: 'The payment is created when the session is stopped and processed asynchronously by the worker: poll this endpoint until the status is no longer pending. 404 while the session is active or when it cost nothing.')]
+    #[OA\Response(response: 200, description: 'The payment, with its invoice once paid.', content: new Model(type: PaymentView::class))]
+    public function payment(ChargingSession $session): JsonResponse
+    {
+        $payment = $this->payments->findForSession($session) ?? throw $this->createNotFoundException();
+
+        return $this->json(PaymentView::fromEntity($payment, $this->invoices->findForPayment($payment)));
     }
 
     #[OA\Post(summary: 'Start a session on a station', description: 'The station must be active and must not have an active session (409 otherwise). The current tariff is copied onto the session.')]

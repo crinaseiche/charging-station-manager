@@ -35,6 +35,7 @@ final class OpenApiDocTest extends WebTestCase
             'DELETE /api/v1/stations/{id}',
             'GET /api/v1/sessions',
             'GET /api/v1/sessions/{id}',
+            'GET /api/v1/sessions/{id}/payment',
             'GET /api/v1/stations',
             'GET /api/v1/stations/{id}',
             'PATCH /api/v1/stations/{id}',

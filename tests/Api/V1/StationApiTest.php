@@ -6,6 +6,7 @@ namespace App\Tests\Api\V1;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -16,6 +17,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class StationApiTest extends WebTestCase
 {
+    use CleansDatabase;
+
     private const URL = '/api/v1/stations';
 
     private KernelBrowser $client;
@@ -23,9 +26,7 @@ final class StationApiTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = self::createClient();
-        // Sessions first: they reference stations (foreign key).
-        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_session');
-        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager()->getConnection());
     }
 
     private function entityManager(): EntityManagerInterface

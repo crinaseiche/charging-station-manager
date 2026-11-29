@@ -6,6 +6,7 @@ namespace App\Tests\Controller;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -15,6 +16,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class StationControllerTest extends WebTestCase
 {
+    use CleansDatabase;
+
     private KernelBrowser $client;
 
     protected function setUp(): void
@@ -24,9 +27,7 @@ final class StationControllerTest extends WebTestCase
         // A real browser sends this header; the test client has to do it explicitly.
         $this->client->setServerParameter('HTTP_ORIGIN', 'http://localhost');
 
-        // Sessions first: they reference stations (foreign key).
-        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_session');
-        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager()->getConnection());
     }
 
     private function entityManager(): EntityManagerInterface

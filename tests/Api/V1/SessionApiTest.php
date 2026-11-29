@@ -8,6 +8,7 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -18,14 +19,14 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SessionApiTest extends WebTestCase
 {
+    use CleansDatabase;
+
     private KernelBrowser $client;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
-        $connection = $this->entityManager()->getConnection();
-        $connection->executeStatement('DELETE FROM charging_session');
-        $connection->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager()->getConnection());
     }
 
     private function entityManager(): EntityManagerInterface
@@ -270,6 +271,66 @@ final class SessionApiTest extends WebTestCase
 
         self::assertSame(20, $body['priceCentsPerKwh']);
         self::assertSame(200, $body['costCents'], 'cost uses the price stored on the session (10 kWh x 20), not the configured tariff');
+    }
+
+    // ---- payment --------------------------------------------------------------------------
+
+    /**
+     * Plays the worker: handles a ProcessPayment message for every pending payment. (The in-memory queue is
+     * emptied after each HTTP request by kernel.reset, so the test hands the message over by id.).
+     */
+    private function runWorkerOnce(): void
+    {
+        $bus = self::getContainer()->get(\Symfony\Component\Messenger\MessageBusInterface::class);
+        $ids = $this->entityManager()->getConnection()->fetchFirstColumn("SELECT id FROM payment WHERE status = 'pending'");
+        foreach ($ids as $id) {
+            $bus->dispatch(new \Symfony\Component\Messenger\Envelope(new \App\Message\ProcessPayment((int) $id), [new \Symfony\Component\Messenger\Stamp\ReceivedStamp('async')]));
+        }
+    }
+
+    public function testThePaymentOfAnActiveSessionDoesNotExist(): void
+    {
+        $session = $this->startSession($this->createStation());
+
+        $this->api('GET', sprintf('/api/v1/sessions/%d/payment', $session['id']));
+
+        $this->assertProblem(404);
+    }
+
+    public function testStoppingASessionCreatesAPendingPaymentThatTheWorkerCompletesWithAnInvoice(): void
+    {
+        $session = $this->startSession($this->createStation(), 0);
+        $this->api('POST', sprintf('/api/v1/sessions/%d/stop', $session['id']), ['meterStopWh' => 25_500]);
+        $url = sprintf('/api/v1/sessions/%d/payment', $session['id']);
+
+        $pending = $this->api('GET', $url);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame('pending', $pending['status']);
+        self::assertSame(893, $pending['amountCents']);
+        self::assertSame(0, $pending['attempts']);
+        self::assertNull($pending['invoice']);
+
+        $this->runWorkerOnce();
+
+        $paid = $this->api('GET', $url);
+        self::assertSame('succeeded', $paid['status']);
+        self::assertSame(1, $paid['attempts']);
+        self::assertStringStartsWith('SIM-', $paid['providerReference']);
+        self::assertMatchesRegularExpression('/^INV-\d{6}$/', $paid['invoice']['number']);
+        self::assertSame(893, $paid['invoice']['amountCents']);
+    }
+
+    public function testADeclinedPaymentIsVisibleThroughTheApi(): void
+    {
+        $session = $this->startSession($this->createStation('SN-PAY-DECLINE-9'), 0);
+        $this->api('POST', sprintf('/api/v1/sessions/%d/stop', $session['id']), ['meterStopWh' => 5000]);
+        $this->runWorkerOnce();
+
+        $body = $this->api('GET', sprintf('/api/v1/sessions/%d/payment', $session['id']));
+
+        self::assertSame('declined', $body['status']);
+        self::assertSame('The card was declined (simulated).', $body['failureReason']);
+        self::assertNull($body['invoice']);
     }
 
     // ---- show and list ------------------------------------------------------------------
