@@ -1,0 +1,29 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ station.name }}{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>{{ station.name }}</h1>
+        <span class="badge badge-{{ station.status.value }}">{{ station.status.name }}</span>
+    </div>
+
+    <dl class="details">
+        <dt>Serial number</dt>
+        <dd>{{ station.serialNumber }}</dd>
+        <dt>Address</dt>
+        <dd>{{ station.address }}</dd>
+        <dt>Maximum power</dt>
+        <dd>{{ station.maxPowerKw }} kW</dd>
+        <dt>Created</dt>
+        <dd>{{ station.createdAt|date('Y-m-d H:i:s') }} UTC</dd>
+        <dt>Last modified</dt>
+        <dd>{{ station.updatedAt|date('Y-m-d H:i:s') }} UTC</dd>
+    </dl>
+
+    <p class="actions">
+        <a class="button" href="{{ path('app_station_edit', {id: station.id}) }}">Edit</a>
+        <a class="button button-danger" href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>
+        <a href="{{ path('app_station_index') }}">Back to the list</a>
+    </p>
+{% endblock %}

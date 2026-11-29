@@ -1,0 +1,14 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Edit {{ station.name }}{% endblock %}
+
+{% block body %}
+    <h1>Edit charging station</h1>
+
+    <p class="readonly">Serial number: <strong>{{ station.serialNumber }}</strong> (cannot be changed)</p>
+
+    {{ include('station/_form.html.twig', {
+        submit_label: 'Save changes',
+        cancel_url: path('app_station_show', {id: station.id}),
+    }) }}
+{% endblock %}

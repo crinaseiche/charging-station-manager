@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Delete {{ station.name }}{% endblock %}
+
+{% block body %}
+    <h1>Delete charging station</h1>
+
+    <p>Do you really want to delete <strong>{{ station.name }}</strong> (serial number {{ station.serialNumber }})? This cannot be undone.</p>
+
+    <form method="post" action="{{ path('app_station_delete', {id: station.id}) }}">
+        <input type="hidden" name="_token" value="{{ csrf_token('delete-station-' ~ station.id) }}">
+        <p class="actions">
+            <button type="submit" class="button button-danger">Delete station</button>
+            <a href="{{ path('app_station_show', {id: station.id}) }}">Cancel</a>
+        </p>
+    </form>
+{% endblock %}

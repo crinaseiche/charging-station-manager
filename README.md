@@ -142,6 +142,20 @@ docker compose --env-file .env.docker exec php php bin/console doctrine:migratio
 
 Run the migrate command again after adding new migrations, before running the tests.
 
+## Web interface
+
+With the stack running, open <http://localhost:8080> (redirects to the station list):
+
+| URL | Page |
+|---|---|
+| `/stations` | list of charging stations |
+| `/stations/new` | create a station |
+| `/stations/{id}` | details; links to edit and delete |
+| `/stations/{id}/edit` | edit (the serial number cannot be changed) |
+| `/stations/{id}/delete` | confirmation page, then delete |
+
+There is no login yet. In development, `/_error/404` previews the custom "not found" page.
+
 ## Quality checks
 
 The same checks run in GitHub Actions (pull requests to `main`, pushes to `main`) and locally in Docker, through Composer scripts:

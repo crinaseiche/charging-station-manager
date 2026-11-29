@@ -1,0 +1,16 @@
+{{ form_start(form) }}
+    {{ form_errors(form) }}
+
+    {{ form_row(form.name) }}
+    {% if form.serialNumber is defined %}
+        {{ form_row(form.serialNumber) }}
+    {% endif %}
+    {{ form_row(form.address) }}
+    {{ form_row(form.maxPowerKw) }}
+    {{ form_row(form.status) }}
+
+    <p class="actions">
+        <button type="submit" class="button">{{ submit_label }}</button>
+        <a href="{{ cancel_url }}">Cancel</a>
+    </p>
+{{ form_end(form) }}

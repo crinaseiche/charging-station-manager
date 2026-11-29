@@ -34,9 +34,10 @@ One bridge network `app-network` (services reach each other by name). Ports are 
 compose.yaml, .env.docker.example   Docker Compose and its (synthetic) variables
 docker/{php,nginx}/                 Dockerfile, php.ini, php-fpm pool, Nginx vhost
 src/Entity, Enum, Repository        domain persistence layer
-src/Controller                      empty (no controllers yet)
+src/Controller, src/Form            web UI for charging stations (see Web interface)
+templates/, assets/styles/          Twig templates and the CSS file
 migrations/                         Doctrine migrations
-tests/Entity/                       unit + integration tests
+tests/Entity/, tests/Controller/    unit, integration and web tests
 .github/workflows/ci.yml            CI pipeline
 .php-cs-fixer.dist.php, phpstan.dist.neon   quality tool configuration
 docs/                               this documentation
@@ -49,11 +50,14 @@ docs/                               this documentation
 Table `charging_station` (entity `App\Entity\ChargingStation`): `id`, `name`, `serial_number` (**unique**), `address`, `max_power_kw` (double), `status` (varchar: `active|inactive|maintenance`, enum `StationStatus`), `created_at`, `updated_at`. All columns `NOT NULL`.
 Validation lives on the entity (not blank, length, positive power, unique serial). `updated_at` is refreshed by a `PreUpdate` callback. See [ADR-0003](decisions/0003-charging-station-data-model.md), [ADR-0004](decisions/0004-timestamps-with-lifecycle-callbacks.md), [ADR-0005](decisions/0005-ignore-messenger-table-in-schema-diff.md).
 
+## Web interface
+Server-rendered Twig pages (Turbo is installed). `StationController` handles `/stations` (list), `/stations/new`, `/stations/{id}` (details), `/stations/{id}/edit` and `/stations/{id}/delete` (confirmation page, POST with CSRF token); `HomeController` redirects `/` to the list. One form type, `ChargingStationType`, serves create and edit; the serial number can only be entered on create. Invalid forms answer 422, unknown ids 404, success redirects with a flash message. No authentication. Rationale: [ADR-0007](decisions/0007-web-ui-conventions-for-crud.md).
+
 ## Testing
-PHPUnit runs inside the `php` container against a separate database `<MYSQL_DATABASE>_test` (Doctrine adds the suffix in the `test` environment). It needs a one-off grant, described in the README. Current suite: validation tests (no DB) and persistence tests (real MySQL).
+PHPUnit runs inside the `php` container against a separate database `<MYSQL_DATABASE>_test` (Doctrine adds the suffix in the `test` environment). It needs a one-off grant, described in the README. Current suite: entity validation tests (no DB), persistence tests (real MySQL) and web tests of every station page with `WebTestCase`.
 
 ## Quality checks and CI
 Every check is a Composer script, run identically locally (`docker compose --env-file .env.docker exec php composer ci`) and in GitHub Actions: strict `composer.json` validation, security audit, PHP syntax, code style (read-only), YAML/Twig/container linting, PHPStan level 8, migrations on a freshly created test database plus schema validation, PHPUnit. CI runs on pull requests to `main` and pushes to `main` as two parallel jobs (static checks; database and tests with a MySQL 8.4 service). Rationale: [ADR-0006](decisions/0006-ci-with-composer-scripts-and-github-actions.md).
 
 ## Not implemented yet
-Web UI, controllers, REST API, authentication, Messenger workers/scheduled jobs, operators, charging sessions, external integrations, continuous deployment, cloud infrastructure. The `webapp` pack installed Messenger, Mailer and Security packages, but none are configured or used. Status of each: [ROADMAP](ROADMAP.md).
+REST API, authentication, Messenger workers/scheduled jobs, operators, charging sessions, external integrations, continuous deployment, cloud infrastructure. The `webapp` pack installed Messenger, Mailer and Security packages, but none are configured or used. Status of each: [ROADMAP](ROADMAP.md).
