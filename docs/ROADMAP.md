@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-11-28.
+Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-11-30.
 
 ## Tasks
 | Task | Title | Status | Evidence | Doc |
@@ -9,19 +9,21 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 002.1 | Charging station persistence | Done | `93b0697` on `main` | [002.1](features/002.1-charging-station-persistence.md) |
 | 002.1.1 | Project documentation and agent context | Done | PR #1 merged, `762e7b4` on `main` | [002.1.1](features/002.1.1-project-documentation.md) |
 | 002.1.2 | Continuous integration (GitHub Actions) | Done | PR #2 merged (squash), `f49fbc7` on `main`; CI green | [002.1.2](features/002.1.2-continuous-integration.md) |
-| 002.2 | Charging station management (web CRUD) | Implemented, verified locally and manually; pull request awaiting review | branch `feature/task-002-2-station-management` | [002.2](features/002.2-station-management.md) |
+| 002.2 | Charging station management (web CRUD) | Done | PR #3 merged (squash), `b3c6792` on `main` | [002.2](features/002.2-station-management.md) |
+| 003 | Charging station REST API | Implemented, verified locally and manually; pull request awaiting review | branch `feature/task-003-station-rest-api` | [003](features/003-station-rest-api.md) |
 
 ## Current state and next step
-- Implemented on `main`: Docker environment, Symfony 7.4 base, `ChargingStation` persistence with migration, CI. On the 002.2 branch (not merged yet): the web UI for managing stations; `composer ci` passes with 32 tests. No REST API or authentication exists.
+- Implemented on `main`: Docker environment, Symfony 7.4 base, `ChargingStation` persistence with migration, CI, the web UI for managing stations. On the 003 branch (not merged yet): the versioned REST API with OpenAPI docs; `composer ci` passes with 83 tests. No authentication exists.
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main` (ruleset): pull request required (squash merge only, no approvals needed), required checks `Static checks` and `Database and tests` with the branch up to date, linear history, no force push, no deletion. All work goes through a feature branch and a pull request.
-- Next: the project owner reviews and merges the 002.2 pull request (squash) once both required checks are green.
+- Next: the project owner reviews and merges the 003 pull request; then authentication and authorization (also for `/api` and `/api/doc`).
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").
 - Docker commands cannot run inside the Claude Code sandbox; they need explicit approval to run outside it.
 - Sandbox placeholder files (`.bashrc`, `.zprofile`, `.idea`, `.vscode`, `.claude/agents` and similar) appear untracked in `git status`; never stage them (stage files by name).
 - Remove the `schema_filter` in `doctrine.yaml` when Messenger is introduced ([ADR-0005](decisions/0005-ignore-messenger-table-in-schema-diff.md)).
+- OpenAPI attributes: the code uses `OpenApi\Attributes\*`, deprecated since swagger-php 7.0 (removed in 8.0; installed 7.11.0) in favour of `OpenApi\Spec\*`. They are kept because NelmioApiDocBundle 5.14.0 is built on the older `OpenApi\Annotations` classes: `Spec\Response` rejects Nelmio's `Model` as content (tried 2026-11-30), and Nelmio's own `Model` extends the deprecated `Attributes\Attachable`, which logs the only runtime deprecation. Migrate once a Nelmio release supports `OpenApi\Spec`, and before moving to swagger-php 8 (see [ADR-0008](decisions/0008-rest-api-conventions.md)). Not silenced, no downgrade.
 
 ## Backlog (unscheduled ideas, not commitments)
-Taken from the project overview and earlier "out of scope" lists: REST API for external consumers, authentication and authorization, operators, charging sessions, external integrations, Messenger workers and scheduled jobs, continuous deployment, AWS infrastructure.
+Taken from the project overview and earlier "out of scope" lists: authentication and authorization, operators, charging sessions, external integrations, Messenger workers and scheduled jobs, continuous deployment, AWS infrastructure.

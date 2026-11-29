@@ -156,6 +156,20 @@ With the stack running, open <http://localhost:8080> (redirects to the station l
 
 There is no login yet. In development, `/_error/404` previews the custom "not found" page.
 
+## REST API
+
+Versioned JSON API for external consumers (no authentication yet). Interactive documentation: <http://localhost:8080/api/doc>; the OpenAPI document is at `/api/doc.json`.
+
+```bash
+curl -s 'http://localhost:8080/api/v1/stations?status=active&q=central&sort=-maxPowerKw&page=1&limit=10'
+curl -s -X POST http://localhost:8080/api/v1/stations -H 'Content-Type: application/json' \
+  -d '{"name":"Demo","serialNumber":"SN-DEMO-1","address":"1 Example Street","maxPowerKw":22,"status":"active"}'
+curl -s -X PATCH http://localhost:8080/api/v1/stations/1 -H 'Content-Type: application/json' -d '{"status":"maintenance"}'
+curl -s -X DELETE http://localhost:8080/api/v1/stations/1
+```
+
+Errors are `application/problem+json` with a `violations` list for 422. See [ADR-0008](docs/decisions/0008-rest-api-conventions.md).
+
 ## Quality checks
 
 The same checks run in GitHub Actions (pull requests to `main`, pushes to `main`) and locally in Docker, through Composer scripts:

@@ -1,0 +1,14 @@
+nelmio_api_doc:
+    # Only the versioned REST API is documented, not the web interface.
+    areas:
+        path_patterns:
+            - ^/api/v1
+    documentation:
+        info:
+            title: Charging Station Manager API
+            description: REST API for managing charging stations. All data is synthetic. Authentication is not implemented yet.
+            version: 1.0.0
+    html_config:
+        # Serve the Swagger UI files from public/bundles (installed by assets:install),
+        # so the browser makes no request to an external CDN.
+        assets_mode: offline
