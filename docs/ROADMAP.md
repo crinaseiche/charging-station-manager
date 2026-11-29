@@ -23,6 +23,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 - Docker commands cannot run inside the Claude Code sandbox; they need explicit approval to run outside it.
 - Sandbox placeholder files (`.bashrc`, `.zprofile`, `.idea`, `.vscode`, `.claude/agents` and similar) appear untracked in `git status`; never stage them (stage files by name).
 - Remove the `schema_filter` in `doctrine.yaml` when Messenger is introduced ([ADR-0005](decisions/0005-ignore-messenger-table-in-schema-diff.md)).
+- OpenAPI attributes: the code uses `OpenApi\Attributes\*`, deprecated since swagger-php 7.0 (removed in 8.0; installed 7.11.0) in favour of `OpenApi\Spec\*`. They are kept because NelmioApiDocBundle 5.14.0 is built on the older `OpenApi\Annotations` classes: `Spec\Response` rejects Nelmio's `Model` as content (tried 2026-11-30), and Nelmio's own `Model` extends the deprecated `Attributes\Attachable`, which logs the only runtime deprecation. Migrate once a Nelmio release supports `OpenApi\Spec`, and before moving to swagger-php 8 (see [ADR-0008](decisions/0008-rest-api-conventions.md)). Not silenced, no downgrade.
 
 ## Backlog (unscheduled ideas, not commitments)
 Taken from the project overview and earlier "out of scope" lists: authentication and authorization, operators, charging sessions, external integrations, Messenger workers and scheduled jobs, continuous deployment, AWS infrastructure.
