@@ -7,7 +7,8 @@ namespace App\Controller;
 use App\Entity\ChargingStation;
 use App\Form\ChargingStationType;
 use App\Repository\ChargingStationRepository;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use App\Service\DuplicateSerialNumberException;
+use App\Service\StationService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -34,7 +35,7 @@ final class StationController extends AbstractController
     }
 
     #[Route('/new', name: 'app_station_new', methods: ['GET', 'POST'])]
-    public function new(Request $request, EntityManagerInterface $entityManager): Response
+    public function new(Request $request, StationService $stations): Response
     {
         $form = $this->createForm(ChargingStationType::class);
         $form->handleRequest($request);
@@ -44,9 +45,8 @@ final class StationController extends AbstractController
             assert($station instanceof ChargingStation);
 
             try {
-                $entityManager->persist($station);
-                $entityManager->flush();
-            } catch (UniqueConstraintViolationException) {
+                $stations->add($station);
+            } catch (DuplicateSerialNumberException) {
                 // Another request saved the same serial number between validation and insert.
                 $form->get('serialNumber')->addError(new FormError('A charging station with this serial number already exists.'));
 
@@ -87,7 +87,7 @@ final class StationController extends AbstractController
      * GET shows the confirmation page and never deletes anything. POST deletes, protected by a CSRF token.
      */
     #[Route('/{id<\d+>}/delete', name: 'app_station_delete', methods: ['GET', 'POST'])]
-    public function delete(ChargingStation $station, Request $request, EntityManagerInterface $entityManager): Response
+    public function delete(ChargingStation $station, Request $request, StationService $stations): Response
     {
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('delete-station-'.$station->getId(), $request->request->getString('_token'))) {
@@ -97,8 +97,7 @@ final class StationController extends AbstractController
             }
 
             $name = $station->getName();
-            $entityManager->remove($station);
-            $entityManager->flush();
+            $stations->delete($station);
             $this->addFlash('success', sprintf('Charging station "%s" was deleted.', $name));
 
             return $this->redirectToRoute('app_station_index');
