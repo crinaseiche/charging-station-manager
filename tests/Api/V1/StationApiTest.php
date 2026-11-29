@@ -23,6 +23,8 @@ final class StationApiTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = self::createClient();
+        // Sessions first: they reference stations (foreign key).
+        $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_session');
         $this->entityManager()->getConnection()->executeStatement('DELETE FROM charging_station');
     }
 
@@ -210,6 +212,7 @@ final class StationApiTest extends WebTestCase
         yield 'limit zero' => ['limit=0'];
         yield 'unknown status' => ['status=broken'];
         yield 'unknown sort field' => ['sort=address'];
+        yield 'page beyond the cap' => ['page=9223372036854775807'];
     }
 
     #[DataProvider('invalidQueries')]

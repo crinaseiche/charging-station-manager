@@ -21,6 +21,24 @@
         <dd>{{ station.updatedAt|date('Y-m-d H:i:s') }} UTC</dd>
     </dl>
 
+    <h2>Charging session</h2>
+    {% if activeSession %}
+        <p>A session is active since {{ activeSession.startedAt|date('Y-m-d H:i:s') }} UTC.
+            <a href="{{ path('app_session_show', {id: activeSession.id}) }}">Open it to stop it.</a></p>
+    {% elseif station.status.value == 'active' %}
+        <form method="post" action="{{ path('app_session_start', {id: station.id}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('start-session-' ~ station.id) }}">
+            <div>
+                <label for="meterStartWh">Meter reading at the start (Wh)</label>
+                <input type="number" id="meterStartWh" name="meterStartWh" min="0" step="1" required>
+            </div>
+            <button type="submit" class="button">Start session</button>
+        </form>
+    {% else %}
+        <p class="empty">Sessions can only be started on an active station.</p>
+    {% endif %}
+    <p><a href="{{ path('app_session_index') }}">All sessions</a></p>
+
     <p class="actions">
         <a class="button" href="{{ path('app_station_edit', {id: station.id}) }}">Edit</a>
         <a class="button button-danger" href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>

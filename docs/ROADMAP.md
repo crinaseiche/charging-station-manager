@@ -10,13 +10,14 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 002.1.1 | Project documentation and agent context | Done | PR #1 merged, `762e7b4` on `main` | [002.1.1](features/002.1.1-project-documentation.md) |
 | 002.1.2 | Continuous integration (GitHub Actions) | Done | PR #2 merged (squash), `f49fbc7` on `main`; CI green | [002.1.2](features/002.1.2-continuous-integration.md) |
 | 002.2 | Charging station management (web CRUD) | Done | PR #3 merged (squash), `b3c6792` on `main` | [002.2](features/002.2-station-management.md) |
-| 003 | Charging station REST API | Implemented, verified locally and manually; pull request awaiting review | branch `feature/task-003-station-rest-api` | [003](features/003-station-rest-api.md) |
+| 003 | Charging station REST API | Done | PR #4 merged (squash), `4e49b4a` on `main` | [003](features/003-station-rest-api.md) |
+| 004 | Charging sessions (API and web) | Implemented, verified locally and manually (web UI); pull request awaiting review | branch `feature/task-004-charging-sessions` | [004](features/004-charging-sessions.md) |
 
 ## Current state and next step
-- Implemented on `main`: Docker environment, Symfony 7.4 base, `ChargingStation` persistence with migration, CI, the web UI for managing stations. On the 003 branch (not merged yet): the versioned REST API with OpenAPI docs; `composer ci` passes with 83 tests. No authentication exists.
+- Implemented on `main`: Docker environment, Symfony 7.4 base, `ChargingStation` persistence with migration, CI, the web UI for managing stations. the versioned REST API for stations with OpenAPI docs. On the 004 branch (not merged yet): charging sessions (start/stop, cost, locking) in the API and a minimal web UI; `composer ci` passes with 149 tests. No authentication exists.
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main` (ruleset): pull request required (squash merge only, no approvals needed), required checks `Static checks` and `Database and tests` with the branch up to date, linear history, no force push, no deletion. All work goes through a feature branch and a pull request.
-- Next: the project owner reviews and merges the 003 pull request; then authentication and authorization (also for `/api` and `/api/doc`).
+- Next: review and merge task 004; then, in this order: asynchronous simulated payments with Messenger and a minimal invoice (005), authentication and authorization (also for `/api` and `/api/doc`), and a scheduled job that flags sessions left open too long.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").

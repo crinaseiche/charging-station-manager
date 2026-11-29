@@ -23,6 +23,8 @@ final class ChargingStationPersistenceTest extends KernelTestCase
     {
         $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
         // Start every test with an empty table.
+        // Sessions first: they reference stations (foreign key).
+        $this->entityManager->getConnection()->executeStatement('DELETE FROM charging_session');
         $this->entityManager->getConnection()->executeStatement('DELETE FROM charging_station');
     }
 

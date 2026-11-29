@@ -103,6 +103,7 @@ final class StationController extends AbstractController
     #[Route('/{id<\d+>}', name: 'api_v1_station_delete', methods: ['DELETE'])]
     #[OA\Delete(summary: 'Delete a station')]
     #[OA\Response(response: 204, description: 'The station was deleted.')]
+    #[OA\Response(response: 409, description: 'The station has charging sessions and cannot be deleted (added with sessions, ADR-0009).', content: new Model(type: ApiProblem::class))]
     public function delete(ChargingStation $station): Response
     {
         $this->stations->delete($station);

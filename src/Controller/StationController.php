@@ -6,8 +6,10 @@ namespace App\Controller;
 
 use App\Entity\ChargingStation;
 use App\Form\ChargingStationType;
+use App\Repository\ChargingSessionRepository;
 use App\Repository\ChargingStationRepository;
 use App\Service\DuplicateSerialNumberException;
+use App\Service\StationHasSessionsException;
 use App\Service\StationService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -62,9 +64,12 @@ final class StationController extends AbstractController
     }
 
     #[Route('/{id<\d+>}', name: 'app_station_show', methods: ['GET'])]
-    public function show(ChargingStation $station): Response
+    public function show(ChargingStation $station, ChargingSessionRepository $sessions): Response
     {
-        return $this->render('station/show.html.twig', ['station' => $station]);
+        return $this->render('station/show.html.twig', [
+            'station' => $station,
+            'activeSession' => $sessions->findActiveForStation($station),
+        ]);
     }
 
     #[Route('/{id<\d+>}/edit', name: 'app_station_edit', methods: ['GET', 'POST'])]
@@ -97,7 +102,13 @@ final class StationController extends AbstractController
             }
 
             $name = $station->getName();
-            $stations->delete($station);
+            try {
+                $stations->delete($station);
+            } catch (StationHasSessionsException $e) {
+                $this->addFlash('error', $e->getMessage());
+
+                return $this->redirectToRoute('app_station_show', ['id' => $station->getId()]);
+            }
             $this->addFlash('success', sprintf('Charging station "%s" was deleted.', $name));
 
             return $this->redirectToRoute('app_station_index');

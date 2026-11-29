@@ -1,0 +1,40 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Charging session {{ session.id }}{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>Session {{ session.id }}</h1>
+        <span class="badge badge-{{ session.status.value }}">{{ session.status.name }}</span>
+    </div>
+
+    <dl class="details">
+        <dt>Station</dt>
+        <dd><a href="{{ path('app_station_show', {id: session.station.id}) }}">{{ session.station.name }}</a></dd>
+        <dt>Started</dt>
+        <dd>{{ session.startedAt|date('Y-m-d H:i:s') }} UTC</dd>
+        <dt>Ended</dt>
+        <dd>{{ session.endedAt ? session.endedAt|date('Y-m-d H:i:s') ~ ' UTC' : '-' }}</dd>
+        <dt>Meter start / stop</dt>
+        <dd>{{ session.meterStartWh }} Wh / {{ session.meterStopWh ?? '-' }}{{ session.meterStopWh is null ? '' : ' Wh' }}</dd>
+        <dt>Energy</dt>
+        <dd>{{ session.energyWh is null ? '-' : (session.energyWh / 1000)|number_format(3, '.', '') ~ ' kWh' }}</dd>
+        <dt>Price (tariff at start)</dt>
+        <dd>{{ (session.priceCentsPerKwh / 100)|number_format(2, '.', '') }} {{ session.currency }} per kWh</dd>
+        <dt>Cost</dt>
+        <dd>{{ session.costCents is null ? '-' : (session.costCents / 100)|number_format(2, '.', '') ~ ' ' ~ session.currency }}</dd>
+    </dl>
+
+    {% if session.status.value == 'active' %}
+        <form method="post" action="{{ path('app_session_stop', {id: session.id}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('stop-session-' ~ session.id) }}">
+            <div>
+                <label for="meterStopWh">Meter reading at the end (Wh)</label>
+                <input type="number" id="meterStopWh" name="meterStopWh" min="{{ session.meterStartWh }}" step="1" required>
+            </div>
+            <button type="submit" class="button">Stop session</button>
+        </form>
+    {% endif %}
+
+    <p class="actions"><a href="{{ path('app_session_index') }}">Back to the sessions</a></p>
+{% endblock %}

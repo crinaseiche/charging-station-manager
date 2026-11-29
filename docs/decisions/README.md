@@ -12,3 +12,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0006](0006-ci-with-composer-scripts-and-github-actions.md) | CI with Composer scripts and GitHub Actions | Accepted | 002.1.2 |
 | [0007](0007-web-ui-conventions-for-crud.md) | Web UI conventions for CRUD | Accepted | 002.2 |
 | [0008](0008-rest-api-conventions.md) | REST API conventions | Accepted | 003 |
+| [0009](0009-charging-sessions.md) | Charging sessions, locking and money | Accepted | 004 |

@@ -16,7 +16,7 @@ final class StationListQuery
     public const SORTS = ['name', '-name', 'createdAt', '-createdAt', 'maxPowerKw', '-maxPowerKw'];
 
     public function __construct(
-        #[Assert\GreaterThanOrEqual(1)]
+        #[Assert\Range(min: 1, max: 1_000_000)]
         #[OA\Property(example: 1)]
         public int $page = 1,
         #[Assert\Range(min: 1, max: 100)]

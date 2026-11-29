@@ -152,7 +152,9 @@ With the stack running, open <http://localhost:8080> (redirects to the station l
 | `/stations/new` | create a station |
 | `/stations/{id}` | details; links to edit and delete |
 | `/stations/{id}/edit` | edit (the serial number cannot be changed) |
-| `/stations/{id}/delete` | confirmation page, then delete |
+| `/stations/{id}/delete` | confirmation page, then delete (refused if the station has sessions) |
+| `/sessions` | list of charging sessions |
+| `/sessions/{id}` | session details; stop form for an active session (the start form is on the station page) |
 
 There is no login yet. In development, `/_error/404` previews the custom "not found" page.
 
@@ -166,6 +168,11 @@ curl -s -X POST http://localhost:8080/api/v1/stations -H 'Content-Type: applicat
   -d '{"name":"Demo","serialNumber":"SN-DEMO-1","address":"1 Example Street","maxPowerKw":22,"status":"active"}'
 curl -s -X PATCH http://localhost:8080/api/v1/stations/1 -H 'Content-Type: application/json' -d '{"status":"maintenance"}'
 curl -s -X DELETE http://localhost:8080/api/v1/stations/1
+
+# charging sessions (meter readings in Wh; money in integer cents)
+curl -s -X POST http://localhost:8080/api/v1/stations/1/sessions -H 'Content-Type: application/json' -d '{"meterStartWh":120000}'
+curl -s -X POST http://localhost:8080/api/v1/sessions/1/stop -H 'Content-Type: application/json' -d '{"meterStopWh":145500}'
+curl -s 'http://localhost:8080/api/v1/sessions?stationId=1&status=completed'
 ```
 
 Errors are `application/problem+json` with a `violations` list for 422. See [ADR-0008](docs/decisions/0008-rest-api-conventions.md).
