@@ -5,6 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{% block title %}Charging Station Manager{% endblock %}</title>
         <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22><text y=%221.2em%22 font-size=%2296%22>⚡</text></svg>">
+        {% block head %}{% endblock %}
         {% block stylesheets %}
         {% endblock %}
 
@@ -18,8 +19,12 @@
             <nav>
                 <a href="{{ path('app_station_index') }}">Stations</a>
                 <a href="{{ path('app_session_index') }}">Sessions</a>
-                <a href="{{ path('app_station_new') }}">New station</a>
+                {% if is_granted('ROLE_OPERATOR') %}<a href="{{ path('app_report_index') }}">Reports</a>{% endif %}
+                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('app_station_new') }}">New station</a>{% endif %}
             </nav>
+            {% if is_granted('IS_AUTHENTICATED') %}
+                <span class="user">{{ app.user.userIdentifier }} <form class="logout-form" method="post" action="{{ path('app_logout') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}"><button type="submit">Sign out</button></form></span>
+            {% endif %}
         </header>
         <main>
             {% for type, messages in app.flashes %}

@@ -7,6 +7,7 @@ namespace App\Tests\Entity;
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Repository\ChargingStationRepository;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -17,15 +18,15 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class ChargingStationPersistenceTest extends KernelTestCase
 {
+    use CleansDatabase;
+
     private EntityManagerInterface $entityManager;
 
     protected function setUp(): void
     {
         $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
         // Start every test with an empty table.
-        // Sessions first: they reference stations (foreign key).
-        $this->entityManager->getConnection()->executeStatement('DELETE FROM charging_session');
-        $this->entityManager->getConnection()->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager->getConnection());
     }
 
     protected function tearDown(): void

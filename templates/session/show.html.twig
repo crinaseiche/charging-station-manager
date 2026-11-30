@@ -2,11 +2,21 @@
 
 {% block title %}Charging session {{ session.id }}{% endblock %}
 
+{% block head %}
+    {# While the worker has not finished the payment (for at most 10 minutes), reload the page every 3 seconds. #}
+    {% if payment and payment.status.value == 'pending' and payment.createdAt.timestamp > date('-10 minutes').timestamp %}<meta http-equiv="refresh" content="3">{% endif %}
+{% endblock %}
+
 {% block body %}
     <div class="page-header">
         <h1>Session {{ session.id }}</h1>
         <span class="badge badge-{{ session.status.value }}">{{ session.status.name }}</span>
     </div>
+
+    {% if session.stale and session.status.value == 'active' %}
+        <div class="flash flash-error" role="alert">This session has been active since {{ session.startedAt|date('Y-m-d H:i') }} UTC and was flagged for review on {{ session.staleFlaggedAt|date('Y-m-d H:i') }} UTC.
+            Check the charge point; stop the session with the real meter reading below if it is finished.</div>
+    {% endif %}
 
     <dl class="details">
         <dt>Station</dt>
@@ -25,7 +35,31 @@
         <dd>{{ session.costCents is null ? '-' : (session.costCents / 100)|number_format(2, '.', '') ~ ' ' ~ session.currency }}</dd>
     </dl>
 
-    {% if session.status.value == 'active' %}
+    {% if payment %}
+        <h2>Payment</h2>
+        <dl class="details">
+            <dt>Status</dt>
+            <dd><span class="badge badge-payment-{{ payment.status.value }}">{{ payment.status.name }}</span>{% if payment.status.value == 'pending' %} (the worker processes it, this page refreshes){% endif %}</dd>
+            <dt>Amount</dt>
+            <dd>{{ (payment.amountCents / 100)|number_format(2, '.', '') }} {{ payment.currency }}</dd>
+            <dt>Attempts</dt>
+            <dd>{{ payment.attempts }}</dd>
+            {% if payment.providerReference %}
+                <dt>Provider reference</dt>
+                <dd>{{ payment.providerReference }}</dd>
+            {% endif %}
+            {% if payment.failureReason %}
+                <dt>Last failure</dt>
+                <dd>{{ payment.failureReason }}</dd>
+            {% endif %}
+            {% if invoice %}
+                <dt>Invoice</dt>
+                <dd>{{ invoice.number }} issued {{ invoice.issuedAt|date('Y-m-d H:i:s') }} UTC</dd>
+            {% endif %}
+        </dl>
+    {% endif %}
+
+    {% if session.status.value == 'active' and is_granted('ROLE_OPERATOR') %}
         <form method="post" action="{{ path('app_session_stop', {id: session.id}) }}">
             <input type="hidden" name="_token" value="{{ csrf_token('stop-session-' ~ session.id) }}">
             <div>

@@ -8,6 +8,8 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Tests\Support\Authentication;
+use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -17,14 +19,16 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SessionControllerTest extends WebTestCase
 {
+    use Authentication;
+    use CleansDatabase;
+
     private KernelBrowser $client;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
-        $connection = $this->entityManager()->getConnection();
-        $connection->executeStatement('DELETE FROM charging_session');
-        $connection->executeStatement('DELETE FROM charging_station');
+        $this->cleanDatabase($this->entityManager()->getConnection());
+        $this->loginAs($this->client);
     }
 
     private function entityManager(): EntityManagerInterface
@@ -149,6 +153,30 @@ final class SessionControllerTest extends WebTestCase
         self::assertSame(893, $this->onlySession()->getCostCents());
     }
 
+    public function testTheSessionPageShowsThePaymentAndTheInvoiceOnceTheWorkerHasRun(): void
+    {
+        $station = $this->createStation();
+        $this->startOnPage($station, '0');
+        $session = $this->onlySession();
+        $crawler = $this->client->request('GET', '/sessions/'.$session->getId());
+        $this->client->submit($crawler->selectButton('Stop session')->form(['meterStopWh' => '25500']));
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('main', 'Payment');
+        self::assertSelectorTextContains('.badge-payment-pending', 'Pending');
+        self::assertSelectorExists('meta[http-equiv="refresh"]');
+
+        // Play the worker (the in-memory queue is emptied after each HTTP request, so hand the message over by id).
+        $bus = self::getContainer()->get(\Symfony\Component\Messenger\MessageBusInterface::class);
+        $paymentId = (int) $this->entityManager()->getConnection()->fetchOne('SELECT id FROM payment');
+        $bus->dispatch(new \Symfony\Component\Messenger\Envelope(new \App\Message\ProcessPayment($paymentId), [new \Symfony\Component\Messenger\Stamp\ReceivedStamp('async')]));
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('.badge-payment-succeeded', 'Succeeded');
+        self::assertSelectorTextContains('main', 'INV-');
+        self::assertSelectorNotExists('meta[http-equiv="refresh"]');
+    }
+
     public function testStoppingBelowTheStartReadingShowsAnError(): void
     {
         $station = $this->createStation();
@@ -189,6 +217,23 @@ final class SessionControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertCount(2, $crawler->filter('tbody tr'));
         self::assertSelectorTextContains('tbody', 'Central Station');
+    }
+
+    public function testStaleSessionsAreMarkedInTheListAndOnTheSessionPage(): void
+    {
+        $this->startOnPage($this->createStation('SN-STALE'), '0');
+        $session = $this->onlySession();
+        $this->entityManager()->getConnection()->executeStatement("UPDATE charging_session SET started_at = '2020-01-01 00:00:00'");
+        self::getContainer()->get(\App\Service\StaleSessionDetector::class)->flagStaleSessions();
+
+        $this->client->request('GET', '/sessions');
+        self::assertSelectorTextContains('.badge-stale', 'Review');
+
+        $this->client->request('GET', '/sessions?stale=1');
+        self::assertSelectorTextContains('tbody', 'Central Station');
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('.flash-error', 'flagged for review');
     }
 
     public function testTheListShowsAnEmptyState(): void

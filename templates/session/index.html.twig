@@ -5,10 +5,15 @@
 {% block body %}
     <div class="page-header">
         <h1>Charging sessions</h1>
+        {% if onlyStale %}
+            <a href="{{ path('app_session_index') }}">Show all sessions</a>
+        {% else %}
+            <a href="{{ path('app_session_index', {stale: 1}) }}">Only sessions flagged for review</a>
+        {% endif %}
     </div>
 
     {% if sessions is empty %}
-        <p class="empty">No charging sessions yet. Start one from a station page.</p>
+        <p class="empty">{% if onlyStale %}No sessions are flagged for review.{% else %}No charging sessions yet. Start one from a station page.{% endif %}</p>
     {% else %}
         <table>
             <thead>
@@ -26,7 +31,7 @@
                     <tr>
                         <td>{{ session.startedAt|date('Y-m-d H:i:s') }}</td>
                         <td><a href="{{ path('app_station_show', {id: session.station.id}) }}">{{ session.station.name }}</a></td>
-                        <td><span class="badge badge-{{ session.status.value }}">{{ session.status.name }}</span></td>
+                        <td><span class="badge badge-{{ session.status.value }}">{{ session.status.name }}</span>{% if session.stale %} <span class="badge badge-stale" title="Active for unusually long, flagged {{ session.staleFlaggedAt|date('Y-m-d H:i') }} UTC">Review</span>{% endif %}</td>
                         <td class="number">{{ session.energyWh is null ? '-' : (session.energyWh / 1000)|number_format(3, '.', '') }}</td>
                         <td class="number">{{ session.costCents is null ? '-' : (session.costCents / 100)|number_format(2, '.', '') ~ ' ' ~ session.currency }}</td>
                         <td class="actions"><a href="{{ path('app_session_show', {id: session.id}) }}">View</a></td>

@@ -29,8 +29,8 @@ class ChargingStationRepository extends ServiceEntityRepository
     {
         /** @var list<ChargingStation> $stations */
         $stations = $this->filtered($query)
-            ->orderBy('s.'.$query->sortField(), $query->sortDirection())
-            ->addOrderBy('s.id', 'ASC')
+            ->orderBy('s.'.$query->sortField(), 'DESC' === $query->sortDirection() ? \SortDirection::Descending : \SortDirection::Ascending)
+            ->addOrderBy('s.id', \SortDirection::Ascending)
             ->setFirstResult($query->offset())
             ->setMaxResults($query->limit)
             ->getQuery()

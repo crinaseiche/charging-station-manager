@@ -156,26 +156,71 @@ With the stack running, open <http://localhost:8080> (redirects to the station l
 | `/sessions` | list of charging sessions |
 | `/sessions/{id}` | session details; stop form for an active session (the start form is on the station page) |
 
-There is no login yet. In development, `/_error/404` previews the custom "not found" page.
+Everything needs a login (see "Sign in" below). In development, `/_error/404` previews the custom "not found" page. Operators and admins also have `/reports` (sessions, energy and revenue).
+
+## Sign in (web and API)
+
+Create the synthetic development users once (idempotent; the command only runs in the `dev` and `test` environments):
+
+```bash
+docker compose --env-file .env.docker exec php php bin/console app:dev-users:create
+```
+
+| E-mail | Password | Can |
+|---|---|---|
+| `viewer@example.test` | `viewer-dev-password` | read everything except reports |
+| `operator@example.test` | `operator-dev-password` | + start/stop sessions, edit stations that are not in maintenance, reports |
+| `admin@example.test` | `admin-dev-password` | + create/delete stations, edit any station |
+
+These passwords are public and for local development only. **Web:** open <http://localhost:8080/login>. **Swagger UI:** sign in on the web first, then open <http://localhost:8080/api/doc> and use **Authorize** with an API token. **API / Postman / curl:** see [docs/learning/security.md](docs/learning/security.md) (section 7).
 
 ## REST API
 
-Versioned JSON API for external consumers (no authentication yet). Interactive documentation: <http://localhost:8080/api/doc>; the OpenAPI document is at `/api/doc.json`.
+Versioned JSON API for external consumers. Interactive documentation: <http://localhost:8080/api/doc> (needs a web login); the OpenAPI document is at `/api/doc.json`. Every call needs `Authorization: Bearer <token>`:
 
 ```bash
-curl -s 'http://localhost:8080/api/v1/stations?status=active&q=central&sort=-maxPowerKw&page=1&limit=10'
-curl -s -X POST http://localhost:8080/api/v1/stations -H 'Content-Type: application/json' \
+# 1. get a token (valid 1 hour); the answer contains "token"
+curl -s -X POST http://localhost:8080/api/v1/auth/token -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.test","password":"admin-dev-password"}'
+TOKEN=...   # paste the token
+
+# 2. use it
+curl -s 'http://localhost:8080/api/v1/stations?status=active&q=central&sort=-maxPowerKw&page=1&limit=10' -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://localhost:8080/api/v1/stations -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Demo","serialNumber":"SN-DEMO-1","address":"1 Example Street","maxPowerKw":22,"status":"active"}'
-curl -s -X PATCH http://localhost:8080/api/v1/stations/1 -H 'Content-Type: application/json' -d '{"status":"maintenance"}'
-curl -s -X DELETE http://localhost:8080/api/v1/stations/1
+curl -s -X PATCH http://localhost:8080/api/v1/stations/1 -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"status":"maintenance"}'
 
 # charging sessions (meter readings in Wh; money in integer cents)
-curl -s -X POST http://localhost:8080/api/v1/stations/1/sessions -H 'Content-Type: application/json' -d '{"meterStartWh":120000}'
-curl -s -X POST http://localhost:8080/api/v1/sessions/1/stop -H 'Content-Type: application/json' -d '{"meterStopWh":145500}'
-curl -s 'http://localhost:8080/api/v1/sessions?stationId=1&status=completed'
+curl -s -X POST http://localhost:8080/api/v1/stations/1/sessions -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"meterStartWh":120000}'
+curl -s -X POST http://localhost:8080/api/v1/sessions/1/stop -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"meterStopWh":145500}'
+curl -s http://localhost:8080/api/v1/sessions/1/payment -H "Authorization: Bearer $TOKEN"        # pending, then succeeded + invoice
+curl -s 'http://localhost:8080/api/v1/sessions?stationId=1&status=completed' -H "Authorization: Bearer $TOKEN"
+curl -s 'http://localhost:8080/api/v1/reports/sessions?from=2026-11-01&to=2026-11-30&groupBy=day' -H "Authorization: Bearer $TOKEN"   # operators and admins
+
+# sign out (revokes the token)
+curl -s -X POST http://localhost:8080/api/v1/auth/logout -H "Authorization: Bearer $TOKEN"
 ```
 
-Errors are `application/problem+json` with a `violations` list for 422. See [ADR-0008](docs/decisions/0008-rest-api-conventions.md).
+Errors are `application/problem+json` with a `violations` list for 422. See [ADR-0008](docs/decisions/0008-rest-api-conventions.md) and [docs/learning/rest-api-dto-validation-openapi.md](docs/learning/rest-api-dto-validation-openapi.md).
+
+## Worker, scheduler and payments
+
+Stopping a session creates a payment that the **worker** processes asynchronously (Symfony Messenger, MySQL queue); the **scheduler** runs the recurring jobs (flag sessions that stay active too long, purge expired API tokens). Both are Compose services next to `php`, `nginx` and `db`:
+
+```bash
+docker compose --env-file .env.docker up -d worker scheduler     # start (restarts itself after an hour or at 128 MB)
+docker compose --env-file .env.docker logs -f worker             # follow payments
+docker compose --env-file .env.docker logs -f scheduler          # follow recurring jobs
+docker compose --env-file .env.docker restart worker scheduler   # after changing PHP code
+docker compose --env-file .env.docker stop worker                # messages wait in MySQL while it is stopped
+docker compose --env-file .env.docker exec php php bin/console messenger:stats            # queue sizes
+docker compose --env-file .env.docker exec php php bin/console messenger:failed:show      # messages that gave up
+docker compose --env-file .env.docker exec php php bin/console messenger:failed:retry --force
+docker compose --env-file .env.docker exec php php bin/console debug:scheduler            # jobs and next runs
+docker compose --env-file .env.docker exec php php bin/console app:sessions:flag-stale --dry-run
+```
+
+Simulated payment outcomes depend on the station's **serial number**: a serial containing `PAY-FLAKY` fails twice then succeeds, `PAY-DECLINE` is declined, `PAY-DOWN` exhausts the retries and lands in the failure transport (replay it with `messenger:failed:retry`); every other serial succeeds. Details, real log excerpts and recovery steps: [docs/learning/messenger-and-payments.md](docs/learning/messenger-and-payments.md) and [docs/learning/console-and-scheduler.md](docs/learning/console-and-scheduler.md). After a deployment or `cache:clear`, restart the worker and the scheduler (a long-running process can crash when the compiled container it loaded is replaced; Docker restarts it automatically).
 
 ## Quality checks
 
@@ -205,6 +250,7 @@ These need the test database setup from the section below. `db:migrate-check` on
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): what is implemented today
 - [`docs/features/`](docs/features/): requirements, summary and verification per task
 - [`docs/decisions/`](docs/decisions/README.md): architecture decision records
+- [`docs/learning/`](docs/learning/README.md): interview-oriented guides tied to this code (architecture, Doctrine, locking, REST, Messenger, security, scheduler, MySQL performance, compatibility, AI-assisted development)
 - [`.claude/CLAUDE.md`](.claude/CLAUDE.md): permanent instructions for AI agents
 
 ## Version control

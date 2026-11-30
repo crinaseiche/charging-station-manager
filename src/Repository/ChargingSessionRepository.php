@@ -28,6 +28,32 @@ class ChargingSessionRepository extends ServiceEntityRepository
         return $this->findOneBy(['station' => $station, 'status' => SessionStatus::Active]);
     }
 
+    /**
+     * Active sessions that started before the given moment and are not flagged yet, oldest first.
+     * Uses the (status, started_at) index; the limit keeps one run small (the next run continues).
+     *
+     * @return list<ChargingSession>
+     */
+    public function findStaleCandidates(\DateTimeImmutable $startedBefore, int $limit): array
+    {
+        /** @var list<ChargingSession> $sessions */
+        $sessions = $this->createQueryBuilder('s')
+            ->join('s.station', 'st')
+            ->addSelect('st') // the station is shown by the command: load it with the sessions (no N+1)
+            ->where('s.status = :active')
+            ->andWhere('s.startedAt < :startedBefore')
+            ->andWhere('s.staleFlaggedAt IS NULL')
+            ->setParameter('active', SessionStatus::Active)
+            ->setParameter('startedBefore', $startedBefore)
+            ->orderBy('s.startedAt', \SortDirection::Ascending)
+            ->addOrderBy('s.id', \SortDirection::Ascending)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+
+        return $sessions;
+    }
+
     public function existsForStation(ChargingStation $station): bool
     {
         return [] !== $this->createQueryBuilder('s')
@@ -51,8 +77,8 @@ class ChargingSessionRepository extends ServiceEntityRepository
         $sessions = $this->filtered($query)
             ->join('s.station', 'st')
             ->addSelect('st')
-            ->orderBy('s.startedAt', 'DESC')
-            ->addOrderBy('s.id', 'DESC')
+            ->orderBy('s.startedAt', \SortDirection::Descending)
+            ->addOrderBy('s.id', \SortDirection::Descending)
             ->setFirstResult($query->offset())
             ->setMaxResults($query->limit)
             ->getQuery()
@@ -78,6 +104,11 @@ class ChargingSessionRepository extends ServiceEntityRepository
         }
         if (null !== $query->status) {
             $builder->andWhere('s.status = :status')->setParameter('status', $query->status);
+        }
+        if (true === $query->stale) {
+            $builder->andWhere('s.staleFlaggedAt IS NOT NULL');
+        } elseif (false === $query->stale) {
+            $builder->andWhere('s.staleFlaggedAt IS NULL');
         }
 
         return $builder;

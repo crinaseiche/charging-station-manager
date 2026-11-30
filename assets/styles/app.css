@@ -122,11 +122,39 @@ td.actions a {
     color: var(--accent);
 }
 
+.site-header .user {
+    margin-left: auto;
+    font-size: 0.9rem;
+}
+
+/* Sign out is a POST form (CSRF-protected); it is drawn like the link it replaced. */
+.site-header .logout-form {
+    display: inline;
+    margin: 0;
+}
+
+.site-header .logout-form button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.badge-stale {
+    color: #a40000;
+}
+
 .badge-completed,
+.badge-payment-pending,
 .badge-inactive {
     color: var(--muted);
 }
 
+.badge-payment-failed,
+.badge-payment-declined,
 .badge-maintenance {
     color: #8a5a00;
 }
@@ -163,6 +191,7 @@ form label {
 }
 
 form input[type="text"],
+form input[type="password"],
 form input[type="number"],
 form select {
     width: 100%;

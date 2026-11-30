@@ -12,6 +12,7 @@ use App\Api\StationPage;
 use App\Api\StationView;
 use App\Entity\ChargingStation;
 use App\Repository\ChargingStationRepository;
+use App\Security\Voter\StationVoter;
 use App\Service\StationService;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
@@ -21,6 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 
 /**
@@ -82,6 +84,7 @@ final class StationController extends AbstractController
     #[OA\Put(summary: 'Replace a station', description: 'Full update: name, address, maxPowerKw and status are required. serialNumber is optional and must equal the current value.')]
     #[OA\RequestBody(required: true, content: new Model(type: StationInput::class))]
     #[OA\Response(response: 200, description: 'The updated station.', content: new Model(type: StationView::class))]
+    #[IsGranted(StationVoter::EDIT, subject: 'station')]
     public function replace(ChargingStation $station, #[MapRequestPayload(acceptFormat: 'json', serializationContext: self::STRICT_BODY)] StationInput $input): JsonResponse
     {
         $this->stations->replace($station, $input);
@@ -93,6 +96,7 @@ final class StationController extends AbstractController
     #[OA\Patch(summary: 'Update some fields of a station', description: 'Only the fields that are sent change. serialNumber, if sent, must equal the current value.')]
     #[OA\RequestBody(required: true, content: new Model(type: StationInput::class))]
     #[OA\Response(response: 200, description: 'The updated station.', content: new Model(type: StationView::class))]
+    #[IsGranted(StationVoter::EDIT, subject: 'station')]
     public function update(ChargingStation $station, #[MapRequestPayload(acceptFormat: 'json', serializationContext: self::STRICT_BODY)] StationInput $input): JsonResponse
     {
         $this->stations->update($station, $input);
@@ -104,6 +108,7 @@ final class StationController extends AbstractController
     #[OA\Delete(summary: 'Delete a station')]
     #[OA\Response(response: 204, description: 'The station was deleted.')]
     #[OA\Response(response: 409, description: 'The station has charging sessions and cannot be deleted (added with sessions, ADR-0009).', content: new Model(type: ApiProblem::class))]
+    #[IsGranted(StationVoter::DELETE, subject: 'station')]
     public function delete(ChargingStation $station): Response
     {
         $this->stations->delete($station);

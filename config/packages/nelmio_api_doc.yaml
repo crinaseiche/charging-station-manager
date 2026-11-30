@@ -6,8 +6,19 @@ nelmio_api_doc:
     documentation:
         info:
             title: Charging Station Manager API
-            description: REST API for managing charging stations. All data is synthetic. Authentication is not implemented yet.
+            description: >-
+                REST API for managing charging stations and sessions. All data is synthetic.
+                Get a token with POST /api/v1/auth/token and press Authorize.
             version: 1.0.0
+        components:
+            securitySchemes:
+                bearerAuth:
+                    type: http
+                    scheme: bearer
+                    description: 'Paste the token from POST /api/v1/auth/token (without the word Bearer).'
+        # Every operation needs the bearer token, except those that say security: [] (the sign-in).
+        security:
+            - bearerAuth: []
     html_config:
         # Serve the Swagger UI files from public/bundles (installed by assets:install),
         # so the browser makes no request to an external CDN.

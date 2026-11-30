@@ -18,6 +18,13 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'charging_session')]
 #[ORM\Index(name: 'idx_charging_session_station_status', columns: ['station_id', 'status'])]
 #[ORM\Index(name: 'idx_charging_session_started_at', columns: ['started_at'])]
+// Serves the reports: WHERE status = 'completed' AND ended_at in a range AND currency = ?, then sums cost, energy and station.
+// A COVERING index (it holds every column the report reads), so MySQL answers from the index alone. A plain
+// (status, ended_at) index was ignored by the optimizer in favour of the stale-session index (measured, see
+// docs/learning/mysql-performance.md); the covering one is chosen on its own and is the fastest plan.
+#[ORM\Index(name: 'idx_charging_session_report', columns: ['status', 'ended_at', 'currency', 'station_id', 'cost_cents', 'meter_start_wh', 'meter_stop_wh'])]
+// Serves the stale-session detector: WHERE status = 'active' AND stale_flagged_at IS NULL AND started_at < ? ORDER BY started_at.
+#[ORM\Index(name: 'idx_charging_session_status_stale_started_at', columns: ['status', 'stale_flagged_at', 'started_at'])]
 class ChargingSession
 {
     /** Largest accepted meter reading (Wh); keeps the value inside a 32-bit INT column. */
@@ -55,6 +62,14 @@ class ChargingSession
     #[ORM\Column(type: Types::INTEGER, nullable: true)]
     private ?int $meterStopWh = null;
 
+    /**
+     * Delivered energy in Wh, stored when the session completes. Added later (expand step of an expand / backfill /
+     * contract migration, see docs/learning/legacy-code-and-compatibility.md): rows completed before the column
+     * existed have NULL until app:sessions:backfill-energy has run, so getEnergyWh() falls back to the meters.
+     */
+    #[ORM\Column(type: Types::INTEGER, nullable: true)]
+    private ?int $energyWh = null;
+
     #[ORM\Column(type: Types::INTEGER)]
     private int $priceCentsPerKwh;
 
@@ -63,6 +78,14 @@ class ChargingSession
 
     #[ORM\Column(type: Types::INTEGER, nullable: true)]
     private ?int $costCents = null;
+
+    /**
+     * Set by the stale-session detector (one conditional UPDATE, see StaleSessionDetector) when the session has been
+     * active for unusually long: "an operator should look at this now". The session stays active; stopping it clears
+     * the flag. NULL = nothing to review. (The history is in the log.).
+     */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $staleFlaggedAt = null;
 
     /** Optimistic lock: Doctrine adds "AND version = ?" to every UPDATE and raises OptimisticLockException if no row matches. */
     #[ORM\Version]
@@ -87,9 +110,21 @@ class ChargingSession
     public function complete(int $meterStopWh, int $costCents, \DateTimeImmutable $endedAt): void
     {
         $this->status = SessionStatus::Completed;
+        $this->staleFlaggedAt = null; // the review is over
         $this->meterStopWh = $meterStopWh;
+        $this->energyWh = $meterStopWh - $this->meterStartWh; // dual write: the new column is filled from now on
         $this->costCents = $costCents;
         $this->endedAt = $endedAt;
+    }
+
+    public function getStaleFlaggedAt(): ?\DateTimeImmutable
+    {
+        return $this->staleFlaggedAt;
+    }
+
+    public function isStale(): bool
+    {
+        return null !== $this->staleFlaggedAt;
     }
 
     public function getId(): ?int
@@ -130,7 +165,8 @@ class ChargingSession
     /** Energy delivered in Wh, known once the session is completed. */
     public function getEnergyWh(): ?int
     {
-        return null === $this->meterStopWh ? null : $this->meterStopWh - $this->meterStartWh;
+        // Tolerant read: the stored value when there is one, otherwise computed (not backfilled yet): same answer either way.
+        return $this->energyWh ?? (null === $this->meterStopWh ? null : $this->meterStopWh - $this->meterStartWh);
     }
 
     public function getPriceCentsPerKwh(): int

@@ -25,7 +25,8 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
  * - start() locks the station row (SELECT ... FOR UPDATE, pessimistic) inside a transaction, so two
  *   concurrent starts for one station run one after the other, and StationService::delete() takes the
  *   same lock, so a station cannot be deleted while a session is being created.
- * - stop() uses the optimistic lock (version column): of two concurrent stops, the second one fails.
+ * - stop() locks the session row (pessimistic) so concurrent stops run one after the other, and compares the
+ *   version column (optimistic) so a change made since the request read the session is reported as a conflict.
  */
 final class SessionService
 {
@@ -34,6 +35,7 @@ final class SessionService
         private readonly ChargingSessionRepository $sessions,
         private readonly CostCalculator $costCalculator,
         private readonly Transactions $transactions,
+        private readonly PaymentService $payments,
         private readonly ClockInterface $clock,
         #[Autowire('%app.tariff.price_cents_per_kwh%')]
         private readonly int $priceCentsPerKwh,
@@ -77,9 +79,6 @@ final class SessionService
     }
 
     /**
-     * Note: when the optimistic lock fails, Doctrine has already closed the entity manager (a failed flush
-     * always does), so the caller must end the request; the in-memory session is not reloaded.
-     *
      * @throws ValidationFailedException
      * @throws SessionConflictException
      */
@@ -99,12 +98,35 @@ final class SessionService
             $this->reject('meterStopWh', sprintf('A session cannot deliver more than %d Wh.', ChargingSession::MAX_ENERGY_WH), $meterStopWh);
         }
 
-        $session->complete($meterStopWh, $this->costCalculator->costCents($energyWh, $session->getPriceCentsPerKwh()), $this->clock->now());
+        $costCents = $this->costCalculator->costCents($energyWh, $session->getPriceCentsPerKwh());
+
+        $loadedVersion = $session->getVersion();
 
         try {
-            $this->entityManager->flush();
+            // One transaction: the session is completed, the payment row is created and its Messenger
+            // message is written (same connection), or none of it happens.
+            $this->transactions->run(function () use ($session, $meterStopWh, $costCents, $loadedVersion): void {
+                // Lock the session row and reload it. A concurrent stop of the same session now waits here until
+                // the first one has committed, then sees the new state, instead of racing it to the payment INSERT
+                // (which would end in a unique-key violation or a deadlock, not in a clean 409).
+                $this->entityManager->refresh($session, LockMode::PESSIMISTIC_WRITE);
+
+                if (SessionStatus::Active !== $session->getStatus()) {
+                    throw new SessionConflictException('The charging session is already completed.');
+                }
+                if ($session->getVersion() !== $loadedVersion) {
+                    // Optimistic check: the row changed since this request read it.
+                    throw new SessionConflictException('The charging session was changed by another request. Reload it and try again.');
+                }
+
+                $session->complete($meterStopWh, $costCents, $this->clock->now());
+
+                if ($costCents > 0) {
+                    $this->payments->request($session, $costCents, $session->getCurrency());
+                }
+            });
         } catch (OptimisticLockException $e) {
-            // Someone changed the session after we loaded it (for example a concurrent stop).
+            // Safety net: Doctrine also adds "AND version = ?" to the UPDATE itself.
             throw new SessionConflictException('The charging session was changed by another request. Reload it and try again.', 0, $e);
         }
     }
