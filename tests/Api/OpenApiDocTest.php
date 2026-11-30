@@ -65,6 +65,21 @@ final class OpenApiDocTest extends WebTestCase
         ], $operations);
     }
 
+    public function testTheOccupancyIsDocumented(): void
+    {
+        $client = $this->signedInClient();
+        $client->request('GET', '/api/doc.json');
+        $document = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+
+        $parameters = array_column($document['paths']['/api/v1/stations']['get']['parameters'], 'name');
+        self::assertContains('occupancy', $parameters);
+
+        $properties = $document['components']['schemas']['StationView']['properties'];
+        self::assertArrayHasKey('occupancy', $properties);
+        self::assertArrayHasKey('activeSession', $properties);
+    }
+
     public function testSwaggerUiIsServed(): void
     {
         $client = $this->signedInClient();

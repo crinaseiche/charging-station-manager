@@ -104,6 +104,10 @@ final class ContractTest extends WebTestCase
 
         $this->assertHasFields(['id' => 'int', 'name' => 'string', 'serialNumber' => 'string', 'address' => 'string', 'maxPowerKw' => 'float', 'status' => 'string', 'createdAt' => 'string', 'updatedAt' => 'string'], $station);
         self::assertSame('active', $station['status']);
+        // Added later (Task 012), additive: the fields above keep their meaning.
+        $this->assertHasFields(['occupancy' => 'string'], $station);
+        self::assertArrayHasKey('activeSession', $station);
+        self::assertNull($station['activeSession']);
     }
 
     public function testTheListEnvelopeIsFrozen(): void

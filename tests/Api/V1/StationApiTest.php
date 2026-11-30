@@ -135,7 +135,7 @@ final class StationApiTest extends WebTestCase
         self::assertSame(['Alpha Plaza', 'Zebra Park'], array_column($body['data'], 'name'));
         $first = $body['data'][0];
         self::assertSame(
-            ['id', 'name', 'serialNumber', 'address', 'maxPowerKw', 'status', 'createdAt', 'updatedAt'],
+            ['id', 'name', 'serialNumber', 'address', 'maxPowerKw', 'status', 'createdAt', 'updatedAt', 'occupancy', 'activeSession'],
             array_keys($first),
         );
         self::assertSame('SN-A', $first['serialNumber']);

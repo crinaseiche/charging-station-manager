@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Api\ActiveSessionSummary;
 use App\Api\SessionListQuery;
 use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
@@ -52,6 +53,64 @@ class ChargingSessionRepository extends ServiceEntityRepository
             ->getResult();
 
         return $sessions;
+    }
+
+    /**
+     * The running session of each given station, in ONE query (no N+1): station id => summary.
+     * Scalar hydration: the query selects three columns and Doctrine returns plain arrays, no ChargingSession entity
+     * is built. EXPLAIN: an index range scan on (station_id, status), one (station_id = ? AND status = 'active') range per id.
+     *
+     * @param list<int> $stationIds
+     *
+     * @return array<int, ActiveSessionSummary>
+     */
+    public function activeForStations(array $stationIds): array
+    {
+        if ([] === $stationIds) {
+            return [];
+        }
+
+        /** @var list<array{stationId: int|string, id: int, startedAt: \DateTimeImmutable}> $rows */
+        $rows = $this->createQueryBuilder('s')
+            ->select('IDENTITY(s.station) AS stationId', 's.id', 's.startedAt')
+            ->where('s.station IN (:stations)')
+            ->andWhere('s.status = :active')
+            ->setParameter('stations', $stationIds)
+            ->setParameter('active', SessionStatus::Active)
+            ->getQuery()
+            ->getArrayResult();
+
+        $summaries = [];
+        foreach ($rows as $row) {
+            $summaries[(int) $row['stationId']] = new ActiveSessionSummary($row['id'], $row['startedAt']);
+        }
+
+        return $summaries;
+    }
+
+    /**
+     * Which of the given stations have at least one session, active or completed, in ONE query (no N+1).
+     * Index-only: EXPLAIN shows a covering "skip scan for deduplication" on the station_id index, no table row is read.
+     *
+     * @param list<int> $stationIds
+     *
+     * @return list<int>
+     */
+    public function stationIdsWithSessions(array $stationIds): array
+    {
+        if ([] === $stationIds) {
+            return [];
+        }
+
+        /** @var list<array{stationId: int|string}> $rows */
+        $rows = $this->createQueryBuilder('s')
+            ->select('DISTINCT IDENTITY(s.station) AS stationId')
+            ->where('s.station IN (:stations)')
+            ->setParameter('stations', $stationIds)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): int => (int) $row['stationId'], $rows);
     }
 
     public function existsForStation(ChargingStation $station): bool

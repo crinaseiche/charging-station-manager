@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Api;
 
+use App\Enum\StationOccupancy;
 use App\Enum\StationStatus;
 use OpenApi\Attributes as OA;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -30,6 +31,8 @@ final class StationListQuery
         #[Assert\Choice(choices: self::SORTS)]
         #[OA\Property(description: 'Field to sort by; a leading "-" sorts descending. Ties are broken by id.', enum: self::SORTS, example: 'name')]
         public string $sort = 'name',
+        #[OA\Property(description: 'Only stations with this occupancy (derived from the sessions): charging = a session is active; available = status active and no active session; unavailable = any other status and no active session.')]
+        public ?StationOccupancy $occupancy = null,
     ) {
     }
 
