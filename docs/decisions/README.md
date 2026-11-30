@@ -16,3 +16,5 @@ Short records of significant technical decisions and why they were made. Open an
 | [0010](0010-asynchronous-payments-with-messenger.md) | Asynchronous payments with Symfony Messenger | Accepted | 005 |
 | [0011](0011-authentication-and-authorization.md) | Authentication and authorization | Accepted | 006 |
 | [0012](0012-stale-session-detection-and-scheduler.md) | Stale session detection with console command and Scheduler | Accepted | 007 |
+| [0013](0013-reporting-and-database-performance.md) | Reporting read model and database performance | Accepted | 008 |
+| [0014](0014-backward-compatibility-strategy.md) | Backward compatibility strategy for the API and the database | Accepted | 009 |

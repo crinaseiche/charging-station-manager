@@ -77,6 +77,8 @@ docker compose --env-file .env.docker exec php php bin/console messenger:consume
 ```
 Real output from our `PAY-DOWN` test: the worker log showed `Sending for retry #1 using 1050 ms delay`, `#2 ... 1834 ms`, `#3 ... 4153 ms` (delays grow ×2 with a small random jitter), then `Removing from transport after 3 retries` and `Rejected message ... will be sent to the failure transport`. `messenger:stats` then showed `failed 1`; after `failed:retry --force` it showed `failed 0` and the payment was `succeeded` with 5 attempts.
 
+**A real incident from this project (and how to recognise it):** while the dev stack was running, a cache rebuild (`composer ci` / a migration / `cache:clear`) replaced the compiled container directory `var/cache/dev/Container...` under a running worker. The next time the worker needed a lazily loaded service it crashed with `Warning: require(/var/www/html/var/cache/dev/Container.../getConsole_ErrorListenerService.php): Failed to open stream`. `restart: unless-stopped` brought it back within seconds and no message was lost (an unacknowledged message is redelivered). Remedy and rule: **after `cache:clear`, a deployment or a code change, restart the worker and the scheduler** (`docker compose --env-file .env.docker restart worker scheduler`); in production send `messenger:stop-workers` before or during a deployment so every worker exits after its current message and the supervisor starts it with the new code.
+
 Why the worker has `--time-limit=3600 --memory-limit=128M` and `restart: unless-stopped`: PHP processes that run for days leak memory and keep old code in memory. The worker exits on purpose and Docker starts a fresh one. Code changes need `restart worker`.
 
 ## 6. Where to look in the code
