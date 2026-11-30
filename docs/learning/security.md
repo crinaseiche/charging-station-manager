@@ -19,7 +19,7 @@ Our firewalls:
 | Firewall | Pattern | Style | Authenticators | Not logged in |
 |---|---|---|---|---|
 | `api` | `^/api/v1` | `stateless: true` (no session, no cookie) | `json_login` on `POST /api/v1/auth/token`, `access_token` (Bearer) | 401 problem+json (`ApiProblemSecurityHandler`) |
-| `main` | everything else (web, Swagger UI) | session cookie | `form_login` on `/login`, logout on `/logout` | redirect to `/login` |
+| `main` | everything else (web, Swagger UI) | session cookie | `form_login` on `/login`, logout on `/logout` (POST with a CSRF token) | redirect to `/login` |
 
 ## 3. Passwords
 `User::getPassword()` holds a **hash** made by the `auto` hasher (bcrypt/argon2, with a salt inside the hash). `UserPasswordHasherInterface::hashPassword()` creates it, the authenticator verifies it. We never store or log a plain password. In tests the cost is lowered (`when@test` in `security.yaml`). Files: `src/Entity/User.php`, `src/Command/CreateDevUsersCommand.php`.
@@ -79,6 +79,9 @@ Throttling: five wrong passwords for the same e-mail within 5 minutes give HTTP 
 - Telling the attacker too much ("unknown e-mail" vs "wrong password").
 - Storing API tokens in clear text; long-lived tokens without revocation.
 - Role checks scattered in controllers instead of `access_control` + voters.
+- **Logout is a CSRF target.** A GET `/logout` link lets any page sign the user out (`<img src="/logout">`). Ours is a POST with a token (`enable_csrf: true`; the header renders the form); a GET is 405, a forged token 403. Found by the cloud review ([011](../features/011-ultrareview-fixes.md)).
+- **`/auth/me` returns the reachable roles** (`RoleHierarchyInterface`): an admin sees ROLE_ADMIN, ROLE_OPERATOR and ROLE_VIEWER, so a client can test for `ROLE_OPERATOR`. `getRoles()` alone returns only the stored ones.
+- **Credentials must be JSON.** `json_login` ignores form data; the placeholder controller then answers 415 problem+json, not a 500.
 - `json_login` reacts to the `check_path` for every HTTP method: a DELETE with a JSON content type there is treated as a login attempt (we hit this; logout is `POST /api/v1/auth/logout`).
 - Testing with `loginUser()` and assuming it proves the real firewall behaviour (it injects a token directly). Our tests also use the real login form and real tokens.
 

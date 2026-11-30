@@ -45,11 +45,11 @@ final class ContractTest extends WebTestCase
         $session->complete(26_500, 893, new \DateTimeImmutable('2026-11-10 10:00:00'));
         $entityManager->persist($session);
         $entityManager->flush();
-        $payment = new Payment($session, 893, 'EUR');
-        $payment->markSucceeded('SIM-CONTRACT');
+        $payment = new Payment($session, 893, 'EUR', new \DateTimeImmutable('2026-11-10 10:00:00'));
+        $payment->markSucceeded('SIM-CONTRACT', new \DateTimeImmutable('2026-11-10 10:00:05'));
         $entityManager->persist($payment);
         $entityManager->flush();
-        $entityManager->persist(new Invoice($payment));
+        $entityManager->persist(new Invoice($payment, new \DateTimeImmutable('2026-11-10 10:00:05')));
         $entityManager->flush();
     }
 

@@ -12,6 +12,9 @@ use Doctrine\ORM\Mapping as ORM;
 /**
  * The (simulated) payment of one completed charging session.
  *
+ * Time is never read inside the entity: every method that changes the payment receives "now" from the
+ * caller (the injected clock), like ChargingSession::complete(), so tests can control it.
+ *
  * Duplicate payments are prevented by the database: a session has at most one payment
  * (unique session_id) and the idempotency key is unique as well.
  */
@@ -58,61 +61,56 @@ class Payment
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $updatedAt;
 
-    public function __construct(ChargingSession $session, int $amountCents, string $currency)
+    public function __construct(ChargingSession $session, int $amountCents, string $currency, \DateTimeImmutable $now)
     {
         $this->session = $session;
         $this->status = PaymentStatus::Pending;
         $this->amountCents = $amountCents;
         $this->currency = $currency;
         $this->idempotencyKey = 'session-'.$session->getId();
-        $this->createdAt = $this->updatedAt = new \DateTimeImmutable();
+        $this->createdAt = $this->updatedAt = $now;
     }
 
     /** Counts a processing attempt and returns its number (1 for the first attempt). */
-    public function startAttempt(): int
+    public function startAttempt(\DateTimeImmutable $now): int
     {
         ++$this->attempts;
         // An operator replayed a failed payment (messenger:failed:retry): it is in progress again.
         if (PaymentStatus::Failed === $this->status) {
             $this->status = PaymentStatus::Pending;
         }
-        $this->touch();
+        $this->updatedAt = $now;
 
         return $this->attempts;
     }
 
-    public function markSucceeded(string $providerReference): void
+    public function markSucceeded(string $providerReference, \DateTimeImmutable $now): void
     {
         $this->status = PaymentStatus::Succeeded;
         $this->providerReference = $providerReference;
         $this->failureReason = null;
-        $this->touch();
+        $this->updatedAt = $now;
     }
 
-    public function markDeclined(string $reason): void
+    public function markDeclined(string $reason, \DateTimeImmutable $now): void
     {
         $this->status = PaymentStatus::Declined;
         $this->failureReason = mb_substr($reason, 0, 255);
-        $this->touch();
+        $this->updatedAt = $now;
     }
 
     /** A temporary failure: the payment stays pending, the reason of the last failure is kept. */
-    public function recordTemporaryFailure(string $reason): void
+    public function recordTemporaryFailure(string $reason, \DateTimeImmutable $now): void
     {
         $this->failureReason = mb_substr($reason, 0, 255);
-        $this->touch();
+        $this->updatedAt = $now;
     }
 
-    public function markFailed(string $reason): void
+    public function markFailed(string $reason, \DateTimeImmutable $now): void
     {
         $this->status = PaymentStatus::Failed;
         $this->failureReason = mb_substr($reason, 0, 255);
-        $this->touch();
-    }
-
-    private function touch(): void
-    {
-        $this->updatedAt = new \DateTimeImmutable();
+        $this->updatedAt = $now;
     }
 
     public function getId(): ?int

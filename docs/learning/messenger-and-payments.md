@@ -33,6 +33,7 @@ Laravel comparison: message ≈ a queued Job's payload, handler ≈ `handle()`, 
 - **Message carries only the id:** the handler loads current data; a delayed or repeated message never uses stale state.
 - **At-least-once delivery:** Messenger can deliver a message twice (worker killed after the handler finished, before the acknowledgement). So the **handler must be idempotent**. We have three layers: DB unique constraints (`payment.session_id`, `payment.idempotency_key`, `invoice.payment_id`), a status check under a row lock, and the provider idempotency key.
 - **Retry only temporary errors:** `TemporaryPaymentException` is re-thrown, `PaymentDeclinedException` is handled. Retrying a decline would be wrong and wasteful.
+- **Where the production guard lives:** `SimulatedPaymentProvider::charge()` refuses in `prod`, not the constructor. A throwing constructor made the whole container graph fail (every session endpoint returned 500 in prod); the guard must sit at the dangerous action. See [Task 011](../features/011-ultrareview-fixes.md).
 - **Known weak spot:** the provider call happens while the row is locked. Fine for a simulation; with a real provider, mark the payment "processing", commit, call the provider with the idempotency key, then record the result.
 
 ## 4. Simulating outcomes (deterministic)

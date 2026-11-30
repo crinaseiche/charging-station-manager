@@ -22,7 +22,7 @@ The web interface, Swagger UI and the REST API were open. We need real sign-in f
 - A stolen token is valid until it expires or is revoked; keep TTL short, use HTTPS in any real deployment.
 - Roles are stored on the user; the token carries none, so a role change applies on the next request.
 - `json_login` reacts to its `check_path` for every HTTP method, so logout is a separate `POST /api/v1/auth/logout`.
-- The web logout is a GET without CSRF token (default); signing someone out is low risk.
+- The web logout is a POST with a CSRF token (`enable_csrf`); the header renders a form. It was a plain GET first; the cloud review showed that a foreign page could sign users out ([011](../features/011-ultrareview-fixes.md)). `/auth/token` answers 415 to non-JSON requests, `/auth/me` lists the roles of the hierarchy.
 
 ## Alternatives considered
 - JWT (lexik/jwt-authentication-bundle): extra dependency and key management, no revocation.

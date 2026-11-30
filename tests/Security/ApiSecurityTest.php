@@ -191,15 +191,48 @@ final class ApiSecurityTest extends WebTestCase
         $this->assertProblem(401);
     }
 
-    public function testMeShowsTheUserAndTheRoleLadder(): void
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function roleLadders(): iterable
     {
-        $header = $this->bearerFor($this->createUser('ROLE_ADMIN', 'boss@example.test'));
+        yield 'admin includes operator and viewer' => ['ROLE_ADMIN', ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_VIEWER']];
+        yield 'operator includes viewer' => ['ROLE_OPERATOR', ['ROLE_OPERATOR', 'ROLE_VIEWER']];
+        yield 'viewer is only a viewer' => ['ROLE_VIEWER', ['ROLE_VIEWER']];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('roleLadders')]
+    public function testMeShowsTheUserAndEveryRoleTheRoleHierarchyGrants(string $role, array $expected): void
+    {
+        $header = $this->bearerFor($this->createUser($role, 'boss@example.test'));
 
         $body = $this->request('GET', '/api/v1/auth/me', null, $header);
 
+        self::assertResponseStatusCodeSame(200);
         self::assertSame('boss@example.test', $body['email']);
-        self::assertContains('ROLE_ADMIN', $body['roles']);
-        self::assertContains('ROLE_VIEWER', $body['roles']);
+        self::assertEqualsCanonicalizing($expected, $body['roles']);
+    }
+
+    public function testCredentialsThatAreNotSentAsJsonGetA415ProblemNotAServerError(): void
+    {
+        $this->createUser('ROLE_VIEWER', 'form@example.test', 'form-password');
+
+        // What `curl -d 'email=...&password=...'` sends: a form, which json_login ignores.
+        $this->client->request('POST', '/api/v1/auth/token', ['email' => 'form@example.test', 'password' => 'form-password'], [], ['HTTP_ACCEPT' => 'application/json']);
+
+        $this->assertProblem(415);
+        self::assertStringNotContainsString('unexpected', (string) $this->client->getResponse()->getContent());
+        self::assertSame(0, (int) $this->entityManager()->getConnection()->fetchOne('SELECT COUNT(*) FROM api_token'), 'no token is issued');
+    }
+
+    public function testARequestWithoutAnyContentTypeGetsA415Problem(): void
+    {
+        $this->client->request('POST', '/api/v1/auth/token', [], [], ['HTTP_ACCEPT' => 'application/json']);
+
+        $this->assertProblem(415);
     }
 
     // ---- token housekeeping ---------------------------------------------------------------

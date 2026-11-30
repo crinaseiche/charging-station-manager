@@ -15,7 +15,7 @@ Demonstrate a realistic, small backward-compatible API evolution; preserve exist
 
 ## Verification
 Agent-verified locally in Docker (2026-11-30):
-- `composer ci`: PHPStan level 8, **299 tests / 1159 assertions** for the whole branch. New in this task: `ContractTest` (8 tests), `EnergyBackfillTest` (8 tests).
+- `composer ci`: PHPStan level 8, **299 tests / 1159 assertions** for the whole branch at that commit (311 after [011](011-ultrareview-fixes.md)). New in this task: `ContractTest` (8 tests), `EnergyBackfillTest` (8 tests).
 - Dev database: migration applied; `app:sessions:backfill-energy --dry-run` reported 7 sessions without `energy_wh`; the real run updated 7 and a second run 0 (idempotent). The API answer for those sessions is identical before and after (tolerant read).
 - Not verified: the removal steps (readers migrated, CHECK constraint, removing the deprecated fields) are described, not executed; behaviour with very large backfills (the tests use small batches).
 

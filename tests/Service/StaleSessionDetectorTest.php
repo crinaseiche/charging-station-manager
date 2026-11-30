@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Service;
 
+use App\Command\FlagStaleSessionsCommand;
 use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
@@ -18,6 +19,8 @@ use App\Service\SessionService;
 use App\Service\StaleSessionDetector;
 use App\Tests\Support\CleansDatabase;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -67,9 +70,10 @@ final class StaleSessionDetectorTest extends KernelTestCase
         $this->sessionStartedHoursAgo(11, 'SN-RECENT');
         $this->sessionStartedHoursAgo(30, 'SN-DONE', completed: true);
 
-        $flagged = $this->detector->flagStaleSessions();
+        $result = $this->detector->flagStaleSessions();
 
-        self::assertSame([$old->getId()], array_map(static fn (ChargingSession $s): ?int => $s->getId(), $flagged));
+        self::assertSame([$old->getId()], array_map(static fn (ChargingSession $s): ?int => $s->getId(), $result->candidates));
+        self::assertSame(1, $result->flagged);
         self::assertSame(1, $this->flaggedCount());
         $this->entityManager->refresh($old);
         self::assertTrue($old->isStale());
@@ -130,7 +134,8 @@ final class StaleSessionDetectorTest extends KernelTestCase
 
         $second = $this->detector->flagStaleSessions();
 
-        self::assertSame([], $second);
+        self::assertSame([], $second->candidates);
+        self::assertSame(0, $second->flagged);
         self::assertSame($firstFlag, $this->entityManager->getConnection()->fetchOne('SELECT stale_flagged_at FROM charging_session'));
         self::assertSame(1, $this->flaggedCount());
         self::assertNotNull($session->getId());
@@ -142,7 +147,8 @@ final class StaleSessionDetectorTest extends KernelTestCase
 
         $found = $this->detector->flagStaleSessions(dryRun: true);
 
-        self::assertCount(1, $found);
+        self::assertCount(1, $found->candidates);
+        self::assertSame(0, $found->flagged, 'a dry run flags nothing');
         self::assertSame(0, $this->flaggedCount());
     }
 
@@ -150,8 +156,8 @@ final class StaleSessionDetectorTest extends KernelTestCase
     {
         $this->sessionStartedHoursAgo(3, 'SN-3H');
 
-        self::assertSame([], $this->detector->flagStaleSessions());
-        self::assertCount(1, $this->detector->flagStaleSessions(2));
+        self::assertSame([], $this->detector->flagStaleSessions()->candidates);
+        self::assertCount(1, $this->detector->flagStaleSessions(2)->candidates);
     }
 
     /**
@@ -195,6 +201,41 @@ final class StaleSessionDetectorTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->execute([]));
         self::assertStringContainsString('No stale sessions found.', $tester->getDisplay());
+    }
+
+    /**
+     * A detector that selects BOTH sessions although one of them was stopped by someone else after the SELECT:
+     * what a real race between the scheduler, a manual run and an operator looks like to the UPDATE.
+     */
+    private function detectorThatLosesARace(): StaleSessionDetector
+    {
+        $stopped = $this->sessionStartedHoursAgo(20, 'SN-RACE-LOST');
+        $stillActive = $this->sessionStartedHoursAgo(21, 'SN-RACE-WON');
+        $this->entityManager->getConnection()->executeStatement("UPDATE charging_session SET status = 'completed' WHERE id = ?", [$stopped->getId()]);
+
+        $repository = $this->createStub(ChargingSessionRepository::class);
+        $repository->method('findStaleCandidates')->willReturn([$stopped, $stillActive]);
+
+        return new StaleSessionDetector($repository, $this->entityManager->getConnection(), self::getContainer()->get(ClockInterface::class), new NullLogger(), 12);
+    }
+
+    public function testTheResultCountsTheRowsReallyFlaggedNotTheSelectedCandidates(): void
+    {
+        $result = $this->detectorThatLosesARace()->flagStaleSessions();
+
+        self::assertCount(2, $result->candidates);
+        self::assertSame(1, $result->flagged, 'one of the two was stopped meanwhile and must not be counted');
+        self::assertSame(1, $this->flaggedCount());
+    }
+
+    public function testTheCommandReportsTheRowsReallyFlagged(): void
+    {
+        $tester = new CommandTester(new FlagStaleSessionsCommand($this->detectorThatLosesARace()));
+
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+
+        self::assertStringContainsString('1 of 2 selected session(s) flagged for review', $tester->getDisplay());
+        self::assertStringNotContainsString('2 session(s) flagged', $tester->getDisplay());
     }
 
     public function testTheCommandRejectsAnInvalidHoursOption(): void

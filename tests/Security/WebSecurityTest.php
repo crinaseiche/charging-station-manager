@@ -106,14 +106,41 @@ final class WebSecurityTest extends WebTestCase
     public function testSigningOutEndsTheSession(): void
     {
         $this->loginAs($this->client, 'ROLE_ADMIN');
-        $this->client->request('GET', '/stations');
+        $crawler = $this->client->request('GET', '/stations');
         self::assertResponseIsSuccessful();
 
-        $this->client->request('GET', '/logout');
+        // The "Sign out" button of the page is a POST form that carries the CSRF token.
+        $this->client->submit($crawler->selectButton('Sign out')->form());
         self::assertResponseRedirects();
 
         $this->client->request('GET', '/stations');
         self::assertResponseRedirects('http://localhost/login');
+    }
+
+    public function testALogoutLinkOnAForeignPageCannotSignAUserOut(): void
+    {
+        $this->loginAs($this->client, 'ROLE_ADMIN');
+
+        // What <img src="https://our-host/logout"> or a link on another site causes: a GET without a token.
+        $this->client->request('GET', '/logout');
+        self::assertResponseStatusCodeSame(405);
+
+        $this->client->request('GET', '/stations');
+        self::assertResponseIsSuccessful('the session is still alive');
+    }
+
+    public function testALogoutPostWithoutAValidCsrfTokenIsRefusedAndKeepsTheSession(): void
+    {
+        $this->loginAs($this->client, 'ROLE_ADMIN');
+
+        $this->client->request('POST', '/logout');
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->request('POST', '/logout', ['_csrf_token' => 'forged']);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->request('GET', '/stations');
+        self::assertResponseIsSuccessful('the session is still alive');
     }
 
     // ---- what each role may do -------------------------------------------------------------

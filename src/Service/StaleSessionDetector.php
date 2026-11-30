@@ -43,10 +43,10 @@ final class StaleSessionDetector
      * @param int|null $hours  how long a session may stay active before it counts as stale (default: configuration)
      * @param bool     $dryRun report what would be flagged without changing anything
      *
-     * @return list<ChargingSession> the candidates of this run (at most BATCH_SIZE; in a dry run nothing is changed).
-     *                               The objects are not refreshed after the UPDATE.
+     * @return StaleFlagResult the candidates of this run (at most BATCH_SIZE) and how many rows were really flagged
+     *                         (0 in a dry run, where nothing is changed)
      */
-    public function flagStaleSessions(?int $hours = null, bool $dryRun = false): array
+    public function flagStaleSessions(?int $hours = null, bool $dryRun = false): StaleFlagResult
     {
         $hours ??= $this->defaultHours;
         if ($hours < 1 || $hours > 24 * 365) {
@@ -57,7 +57,7 @@ final class StaleSessionDetector
         $candidates = $this->sessions->findStaleCandidates($now->modify(sprintf('-%d hours', $hours)), self::BATCH_SIZE);
 
         if ($dryRun || [] === $candidates) {
-            return $candidates;
+            return new StaleFlagResult($candidates, 0);
         }
 
         $flagged = $this->connection->executeStatement(
@@ -77,6 +77,6 @@ final class StaleSessionDetector
             'session_ids' => array_map(static fn (ChargingSession $s): ?int => $s->getId(), $candidates),
         ]);
 
-        return $candidates;
+        return new StaleFlagResult($candidates, (int) $flagged);
     }
 }

@@ -8,6 +8,7 @@ use App\Entity\Invoice;
 use App\Event\PaymentSucceeded;
 use App\Repository\InvoiceRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 /**
@@ -22,6 +23,7 @@ final class CreateInvoiceListener
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly InvoiceRepository $invoices,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -32,6 +34,6 @@ final class CreateInvoiceListener
             return;
         }
 
-        $this->entityManager->persist(new Invoice($event->payment));
+        $this->entityManager->persist(new Invoice($event->payment, $this->clock->now()));
     }
 }

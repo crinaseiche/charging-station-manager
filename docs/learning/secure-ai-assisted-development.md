@@ -5,11 +5,11 @@ How this project uses an AI coding agent (Claude Code) without giving up control
 ## 1. Principles we follow
 1. **The human owns the code.** The agent proposes and implements; a person reviews, understands, and merges. Branch protection requires a pull request and green checks; the agent never merges. (This repository's `.claude/CLAUDE.md`: "Encourage human understanding and ownership of generated code.")
 2. **Plan first for design decisions** (normal work: plan, approval, implement); for the overnight run the owner pre-approved a scoped list of tasks and the agent documented each decision in an ADR.
-3. **Quality gates are not negotiable**: `composer ci` (PHPStan level 8, code style, container/YAML/Twig lint, migrations on a clean database, schema validation, 299 tests) must pass; the agent may not lower PHPStan, suppress errors, or skip checks.
+3. **Quality gates are not negotiable**: `composer ci` (PHPStan level 8, code style, container/YAML/Twig lint, migrations on a clean database, schema validation, 311 tests) must pass; the agent may not lower PHPStan, suppress errors, or skip checks.
 4. **Synthetic data only; no secrets in git.** Dev users and passwords are public and fake; real values live in git-ignored files the agent is not allowed to read.
 5. **Least privilege, in layers.**
    - *Sandbox*: shell commands run in an OS sandbox (bubblewrap): writes only inside the project, network only to allow-listed hosts (GitHub).
-   - *Permission rules* (`.claude/settings.json`): allow the routine (tests, console, git commit/push to feature branches, `gh pr create`), deny the dangerous (force push, push to `main`, `reset --hard`, `rm -r`, `docker compose down`, volume/system commands, direct database drop/truncate, reading `.env.local`/`.env.docker`), everything else asks.
+   - *Permission rules* (`.claude/settings.json`): allow the routine (named `docker compose exec php` tools such as `bin/console`, `composer ci`, `phpunit`; git commit and `git push origin feature/*`; `gh pr create`); anything else, such as `python3`, `cat`, `sed` or a bare `git push`, asks, deny the dangerous (force push, push to `main`, `reset --hard`, `rm -r`, `docker compose down`, volume/system commands, direct database drop/truncate, reading `.env.local`/`.env.docker`), everything else asks.
    - *Repository rules*: branch protection, required CI checks, no force push, squash merge.
 6. **Verify, do not trust.** Every claim in the docs says who verified what. "Not verified" items are listed explicitly. Manual verification by the owner is recorded separately from agent verification.
 
@@ -25,9 +25,19 @@ Real examples from this project:
 | Task 004 | station id longer than 18 digits caused a TypeError → HTTP 500; huge `page` overflowed the offset | route requirement `\d{1,18}`, `page` capped, tests |
 | Task 005 | concurrent double "stop" ended in a unique-key violation (500) because the payment INSERT ran before the optimistic check | lock and reload the session row first; clean 409; test |
 | Task 005 | worker could crash when the EntityManager was closed by the failure it was handling; raw technical error text exposed in the API | `markFailed` uses one SQL statement; fixed public reason; technical error only in the log |
-| Task 005 | simulated provider decides outcomes from a user-editable field | constructor refuses `prod` |
+| Task 005 | simulated provider decides outcomes from a user-editable field | refuses `prod` (first in the constructor, which a later review showed breaks read-only endpoints; now in `charge()`, see section 2b) |
 | Task 006 | API tokens never purged, unlimited per user | cap of 10 per user, hourly purge job |
 | Task 006 | dev-user command only refused `prod` | allow-list `dev`/`test` |
+
+### 2b. The cloud review (`/ultrareview`) and what it found that the first review did not
+After the six per-task reviews, the owner ran `/ultrareview`: a multi-agent review in the cloud over the whole pull request (141 files). It found 8 more things. All were real and are fixed in [Task 011](../features/011-ultrareview-fixes.md); each has a before/after there. The lessons:
+1. **A safety check in the wrong place causes an outage.** The guard "never use the fake payment provider in prod" threw in the constructor, so the whole service graph failed to build and read-only endpoints returned 500. Put guards where the dangerous action happens (`charge()`), not where objects are built.
+2. **Permission rules are only as strong as their weakest allow.** `python3 *`, `cat *`, `sed *`, `docker compose exec *` and a bare `git push` let a denied action run inside an allowed one. Deny rules match the start of the command text, so an allowed interpreter is a way around them. Overnight we accepted that trade-off to keep the run unattended; afterwards the broad rules were removed again (they ask), `exec` was limited to named tools, and `autoAllowBashIfSandboxed` was switched off. Rule of thumb: broaden permissions for a bounded run, then tighten them when it ends.
+3. **Placeholders that "never run" do run.** A controller method that should only be reached by an authenticator threw a `LogicException` for a request the authenticator ignored (form data): 500 instead of 415.
+4. **State-changing GET = CSRF.** Logout as a link can be triggered from any page. Use POST plus a token.
+5. **Docs and code drift:** `/auth/me` promised the role hierarchy but returned stored roles; the command printed selected instead of changed rows. Test what the contract says.
+6. **Time is a dependency.** Reading the clock in some places and injecting it in others makes tests inconsistent.
+Takeaway for the interview: a second, independent review (a different tool or person, with a different prompt) is worth its cost even after your own checks; and findings need verifying, not blind acceptance (here all 8 held up).
 
 The agent also used a *subagent-style review* of its own security configuration: for example the first version of the permission rules used a broad `ask` rule that outranks `allow`; it was found by reading the rules' precedence (deny > ask > allow), not by trial and error.
 

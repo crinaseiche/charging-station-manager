@@ -57,6 +57,9 @@ security:
             logout:
                 path: app_logout
                 target: app_login
+                # Logout needs a CSRF token (token id "logout") and is a POST: a foreign page cannot sign a user out
+                # with an <img src="/logout"> or a link.
+                enable_csrf: true
             login_throttling:
                 max_attempts: 5
                 interval: '5 minutes'

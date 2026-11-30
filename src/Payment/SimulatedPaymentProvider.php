@@ -21,16 +21,22 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  */
 final class SimulatedPaymentProvider implements PaymentProvider
 {
-    public function __construct(#[Autowire('%kernel.environment%')] string $environment)
+    public function __construct(#[Autowire('%kernel.environment%')] private readonly string $environment)
     {
-        // The behaviour comes from a user-editable serial number: it must never decide real payments.
-        if ('prod' === $environment) {
-            throw new \LogicException('The simulated payment provider must not be used in the production environment.');
-        }
+        // Deliberately NOT checked here: the container builds this object for every request that needs
+        // SessionService (it depends on PaymentService, which depends on this provider), so a throwing
+        // constructor would make even the read-only session endpoints fail in production.
     }
 
     public function charge(PaymentRequest $request): PaymentReceipt
     {
+        // The behaviour comes from a user-editable serial number: it must never decide real payments.
+        // The guard sits at the moment of the charge, so reading sessions works in every environment but
+        // no simulated payment can ever be decided in production.
+        if ('prod' === $this->environment) {
+            throw new \LogicException('The simulated payment provider must not be used in the production environment.');
+        }
+
         $scenario = strtoupper($request->scenario);
 
         if (str_contains($scenario, 'PAY-DECLINE')) {

@@ -13,6 +13,7 @@ use App\Enum\StationStatus;
 use App\Event\PaymentSucceeded;
 use App\EventSubscriber\PaymentMessageFailureSubscriber;
 use App\Message\ProcessPayment;
+use App\Payment\PaymentRequest;
 use App\Payment\SimulatedPaymentProvider;
 use App\Payment\TemporaryPaymentException;
 use App\Service\PaymentService;
@@ -24,6 +25,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -37,6 +39,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 final class PaymentServiceTest extends KernelTestCase
 {
     use CleansDatabase;
+    use ClockSensitiveTrait;
 
     private EntityManagerInterface $entityManager;
     private PaymentService $payments;
@@ -310,7 +313,7 @@ final class PaymentServiceTest extends KernelTestCase
     {
         $this->completedSession('SN-PAY-DOWN-2');
         $payment = $this->onlyPayment();
-        $payment->markFailed('gave up');
+        $payment->markFailed('gave up', new \DateTimeImmutable());
         $this->entityManager->flush();
         $this->entityManager->clear();
 
@@ -346,10 +349,57 @@ final class PaymentServiceTest extends KernelTestCase
         $this->payments->request($session, 100, 'EUR');
     }
 
-    public function testTheSimulatedProviderRefusesToRunInProduction(): void
+    public function testTheSimulatedProviderCanBeBuiltInProductionSoReadOnlyFeaturesKeepWorking(): void
     {
-        $this->expectException(\LogicException::class);
+        // Regression: the constructor used to throw in prod, which made every service that depends on the
+        // payment provider (SessionService and so all session endpoints, also the read-only ones) fail to build.
+        self::assertInstanceOf(SimulatedPaymentProvider::class, new SimulatedPaymentProvider('prod'));
+    }
 
-        new SimulatedPaymentProvider('prod');
+    public function testTheSimulatedProviderNeverDecidesAPaymentInProduction(): void
+    {
+        $provider = new SimulatedPaymentProvider('prod');
+
+        $this->expectException(\LogicException::class);
+        $provider->charge(new PaymentRequest('session-1', 100, 'EUR', 'SN-OK', 1));
+    }
+
+    public function testTheSimulatedProviderChargesOutsideProduction(): void
+    {
+        foreach (['dev', 'test'] as $environment) {
+            $receipt = (new SimulatedPaymentProvider($environment))->charge(new PaymentRequest('session-1', 100, 'EUR', 'SN-OK', 1));
+            self::assertStringStartsWith('SIM-', $receipt->reference);
+        }
+    }
+
+    public function testTimestampsOfPaymentsAndInvoicesComeFromTheInjectedClock(): void
+    {
+        $at = '2026-03-04 05:06:07';
+        self::mockTime($at.' UTC');
+        $this->completedSession('SN-CLOCK-OK');
+
+        $payment = $this->onlyPayment();
+        self::assertSame($at, $payment->getCreatedAt()->format('Y-m-d H:i:s'), 'created by the stop request');
+
+        self::mockTime('2026-03-04 05:16:07 UTC'); // ten minutes later, when the worker handles the message
+        $this->runWorkerOnce();
+
+        $payment = $this->onlyPayment();
+        self::assertSame('2026-03-04 05:16:07', $payment->getUpdatedAt()->format('Y-m-d H:i:s'), 'updated by the worker');
+        self::assertSame($at, $payment->getCreatedAt()->format('Y-m-d H:i:s'));
+        $invoice = $this->entityManager->getRepository(Invoice::class)->findOneBy([]);
+        self::assertInstanceOf(Invoice::class, $invoice);
+        self::assertSame('2026-03-04 05:16:07', $invoice->getIssuedAt()->format('Y-m-d H:i:s'));
+    }
+
+    public function testTheFailedTimestampComesFromTheInjectedClock(): void
+    {
+        $this->completedSession('SN-CLOCK-FAIL');
+        $paymentId = (int) $this->onlyPayment()->getId();
+        self::mockTime('2031-01-02 03:04:05 UTC');
+
+        $this->payments->markFailed($paymentId);
+
+        self::assertSame('2031-01-02 03:04:05', $this->entityManager->getConnection()->fetchOne('SELECT updated_at FROM payment WHERE id = ?', [$paymentId]));
     }
 }

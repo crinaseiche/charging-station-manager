@@ -16,6 +16,7 @@ use App\Payment\PaymentRequest;
 use App\Payment\TemporaryPaymentException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -36,6 +37,7 @@ final class PaymentService
         private readonly PaymentProvider $provider,
         private readonly MessageBusInterface $bus,
         private readonly EventDispatcherInterface $events,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -49,7 +51,7 @@ final class PaymentService
             throw new \LogicException('PaymentService::request() must run inside the transaction that completes the session.');
         }
 
-        $payment = new Payment($session, $amountCents, $currency);
+        $payment = new Payment($session, $amountCents, $currency, $this->clock->now());
         $this->entityManager->persist($payment);
         $this->entityManager->flush(); // assigns the id the message needs
 
@@ -79,7 +81,7 @@ final class PaymentService
                 return;
             }
 
-            $attempt = $payment->startAttempt();
+            $attempt = $payment->startAttempt($this->clock->now());
 
             try {
                 $receipt = $this->provider->charge(new PaymentRequest(
@@ -90,18 +92,18 @@ final class PaymentService
                     $attempt,
                 ));
             } catch (PaymentDeclinedException $e) {
-                $payment->markDeclined($e->getMessage());
+                $payment->markDeclined($e->getMessage(), $this->clock->now());
                 $this->events->dispatch(new PaymentDeclined($payment));
 
                 return;
             } catch (TemporaryPaymentException $e) {
-                $payment->recordTemporaryFailure($e->getMessage());
+                $payment->recordTemporaryFailure($e->getMessage(), $this->clock->now());
                 $temporaryFailure = $e;
 
                 return;
             }
 
-            $payment->markSucceeded($receipt->reference);
+            $payment->markSucceeded($receipt->reference, $this->clock->now());
             // The invoice listener runs now, inside this transaction.
             $this->events->dispatch(new PaymentSucceeded($payment));
         });
@@ -125,7 +127,7 @@ final class PaymentService
             [
                 'failed' => PaymentStatus::Failed->value,
                 'reason' => 'Payment processing failed after all retries.',
-                'now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                'now' => $this->clock->now()->format('Y-m-d H:i:s'),
                 'id' => $paymentId,
                 'pending' => PaymentStatus::Pending->value,
             ],

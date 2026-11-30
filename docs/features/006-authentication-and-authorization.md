@@ -23,4 +23,4 @@ Agent-verified locally in Docker (2026-11-30):
 
 ## Known limitations / follow-ups
 - No password change, user management UI, or token list. No HTTPS in the dev stack (do not expose it publicly).
-- The web logout is a GET without CSRF token.
+- Login timing is not constant (see ADR-0011). The logout was made a CSRF-protected POST in [011](011-ultrareview-fixes.md).

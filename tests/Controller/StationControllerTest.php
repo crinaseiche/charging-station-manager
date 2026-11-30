@@ -166,8 +166,8 @@ final class StationControllerTest extends WebTestCase
             $errors = $crawler->filterXPath(sprintf('//div[*[@id="charging_station_%s"]]/ul/li', $field));
             self::assertSame('This value should not be blank.', trim($errors->text()), $field.' error is shown next to the field');
         }
-        self::assertSelectorTextContains('form', 'This value should be positive.');
-        self::assertSelectorTextContains('form', 'This value should not be blank.');
+        self::assertSelectorTextContains('main form', 'This value should be positive.');
+        self::assertSelectorTextContains('main form', 'This value should not be blank.');
     }
 
     /**

@@ -60,9 +60,9 @@ final class SessionReportTest extends KernelTestCase
         $this->entityManager->flush();
 
         if (null !== $paid) {
-            $payment = new Payment($session, $cost, $currency);
+            $payment = new Payment($session, $cost, $currency, $end);
             if (PaymentStatus::Succeeded === $paid) {
-                $payment->markSucceeded('SIM-TEST');
+                $payment->markSucceeded('SIM-TEST', $end);
             }
             $this->entityManager->persist($payment);
             $this->entityManager->flush();

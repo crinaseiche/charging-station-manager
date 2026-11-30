@@ -50,7 +50,7 @@ docker compose --env-file .env.docker exec php php bin/console messenger:consume
 - Monitoring ideas: alert on `messenger:stats` growth, on the failure transport, and on "no `FlagStaleSessions` handled for 30 minutes" in the logs.
 
 ## 4. What the job does and why it flags instead of completing
-A session that is still `active` after 12 hours is probably a forgotten stop. The app cannot stop it (no meter reading, no billing basis), so it sets `staleFlaggedAt`, logs a warning, and the UI shows a "Review" badge; an operator checks the charge point and stops the session normally. The query uses the `(status, started_at)` index: `WHERE status = 'active' AND started_at < ? AND stale_flagged_at IS NULL ORDER BY started_at LIMIT 500`.
+A session that is still `active` after 12 hours is probably a forgotten stop. The app cannot stop it (no meter reading, no billing basis), so it sets `staleFlaggedAt`, logs a warning, and the UI shows a "Review" badge; an operator checks the charge point and stops the session normally. The service returns a `StaleFlagResult`: the selected `candidates` and the number of rows the UPDATE really changed (`flagged`); they differ when another run or an operator got there first, and the command then says "1 of 2 selected session(s) flagged" ([011](../features/011-ultrareview-fixes.md)). The query uses the `(status, started_at)` index: `WHERE status = 'active' AND started_at < ? AND stale_flagged_at IS NULL ORDER BY started_at LIMIT 500`.
 
 ## 5. Common mistakes
 - Putting the logic in `execute()` (untestable, not reusable).

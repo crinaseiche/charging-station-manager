@@ -127,6 +127,22 @@ td.actions a {
     font-size: 0.9rem;
 }
 
+/* Sign out is a POST form (CSRF-protected); it is drawn like the link it replaced. */
+.site-header .logout-form {
+    display: inline;
+    margin: 0;
+}
+
+.site-header .logout-form button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 .badge-stale {
     color: #a40000;
 }

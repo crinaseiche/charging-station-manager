@@ -30,8 +30,11 @@ final class SecurityController extends AbstractController
         ], new Response(status: null === $error ? Response::HTTP_OK : Response::HTTP_UNPROCESSABLE_ENTITY));
     }
 
-    /** Never executed: the logout listener of the firewall handles this URL. */
-    #[Route('/logout', name: 'app_logout', methods: ['GET'])]
+    /**
+     * Never executed: the logout listener of the firewall handles this URL. POST only (the base template renders
+     * a small form with the CSRF token); a GET is a 405 and cannot end a session.
+     */
+    #[Route('/logout', name: 'app_logout', methods: ['POST'])]
     public function logout(): never
     {
         throw new \LogicException('This method is intercepted by the logout key of the firewall.');

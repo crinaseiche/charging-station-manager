@@ -39,14 +39,14 @@ class Invoice
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $issuedAt;
 
-    public function __construct(Payment $payment)
+    public function __construct(Payment $payment, \DateTimeImmutable $issuedAt)
     {
         $this->payment = $payment;
         // Derived from the payment id: unique, stable and the same on every repetition.
         $this->number = sprintf('INV-%06d', $payment->getId());
         $this->amountCents = $payment->getAmountCents();
         $this->currency = $payment->getCurrency();
-        $this->issuedAt = new \DateTimeImmutable();
+        $this->issuedAt = $issuedAt;
     }
 
     public function getId(): ?int
