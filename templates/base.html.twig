@@ -19,6 +19,7 @@
             <nav>
                 <a href="{{ path('app_station_index') }}">Stations</a>
                 <a href="{{ path('app_session_index') }}">Sessions</a>
+                {% if is_granted('ROLE_OPERATOR') %}<a href="{{ path('app_report_index') }}">Reports</a>{% endif %}
                 {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('app_station_new') }}">New station</a>{% endif %}
             </nav>
             {% if is_granted('IS_AUTHENTICATED') %}

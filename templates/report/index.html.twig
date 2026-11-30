@@ -1,0 +1,76 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Reports{% endblock %}
+
+{% block body %}
+    <div class="page-header">
+        <h1>Sessions, energy and revenue</h1>
+    </div>
+
+    <form method="get" action="{{ path('app_report_index') }}">
+        <div>
+            <label for="from">From (UTC day)</label>
+            <input type="text" id="from" name="from" value="{{ query.from }}" placeholder="{{ report ? report.from : 'YYYY-MM-DD' }}">
+        </div>
+        <div>
+            <label for="to">To (UTC day, included)</label>
+            <input type="text" id="to" name="to" value="{{ query.to }}" placeholder="{{ report ? report.to : 'YYYY-MM-DD' }}">
+        </div>
+        <div>
+            <label for="groupBy">One row per</label>
+            <select id="groupBy" name="groupBy">
+                {% for grouping in groupings %}
+                    <option value="{{ grouping.value }}"{{ grouping == query.groupBy ? ' selected' : '' }}>{{ grouping.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="button">Show report</button>
+    </form>
+
+    {% for error in errors %}
+        <div class="flash flash-error" role="alert">{{ error.propertyPath }}: {{ error.message }}</div>
+    {% endfor %}
+
+    {% if report %}
+        <p>Completed sessions that ended from {{ report.from }} to {{ report.to }} (UTC). Amounts in {{ report.currency }}.
+            "Billed" is what the sessions cost; "Paid" is covered by succeeded payments.</p>
+        {% if report.truncated %}
+            <div class="flash flash-error" role="alert">Only the first {{ report.rows|length }} rows are shown. The totals below still cover everything.</div>
+        {% endif %}
+        {% if report.rows is empty and report.totals.sessions == 0 %}
+            <p class="empty">No completed sessions in this period.</p>
+        {% else %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>{{ report.groupBy.name }}</th>
+                        <th class="number">Sessions</th>
+                        <th class="number">Energy (kWh)</th>
+                        <th class="number">Billed</th>
+                        <th class="number">Paid</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in report.rows %}
+                        <tr>
+                            <td>{{ row.label }}</td>
+                            <td class="number">{{ row.sessions }}</td>
+                            <td class="number">{{ (row.energyWh / 1000)|number_format(3, '.', '') }}</td>
+                            <td class="number">{{ (row.billedCents / 100)|number_format(2, '.', '') }}</td>
+                            <td class="number">{{ (row.paidCents / 100)|number_format(2, '.', '') }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>{{ report.totals.label }}</th>
+                        <th class="number">{{ report.totals.sessions }}</th>
+                        <th class="number">{{ (report.totals.energyWh / 1000)|number_format(3, '.', '') }}</th>
+                        <th class="number">{{ (report.totals.billedCents / 100)|number_format(2, '.', '') }}</th>
+                        <th class="number">{{ (report.totals.paidCents / 100)|number_format(2, '.', '') }}</th>
+                    </tr>
+                </tfoot>
+            </table>
+        {% endif %}
+    {% endif %}
+{% endblock %}

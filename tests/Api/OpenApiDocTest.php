@@ -49,6 +49,7 @@ final class OpenApiDocTest extends WebTestCase
         self::assertSame([
             'DELETE /api/v1/stations/{id}',
             'GET /api/v1/auth/me',
+            'GET /api/v1/reports/sessions',
             'GET /api/v1/sessions',
             'GET /api/v1/sessions/{id}',
             'GET /api/v1/sessions/{id}/payment',

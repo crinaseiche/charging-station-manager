@@ -74,6 +74,9 @@ security:
         - { path: '^/api/v1/(stations/\d+/sessions|sessions/\d+/stop)$', methods: [POST], roles: ROLE_OPERATOR }
         - { path: '^/stations/\d+/(edit|delete|sessions)$', roles: ROLE_OPERATOR }
         - { path: '^/sessions/\d+/stop$', roles: ROLE_OPERATOR }
+        # Reports show revenue: operators and admins only.
+        - { path: ^/api/v1/reports, roles: ROLE_OPERATOR }
+        - { path: ^/reports, roles: ROLE_OPERATOR }
         # Everything else needs a signed-in user (reading is for viewers, operators and admins).
         - { path: ^/api/v1, roles: ROLE_VIEWER }
         - { path: ^/api/doc, roles: ROLE_VIEWER }

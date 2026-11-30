@@ -11,6 +11,8 @@ parameters:
     # Price in cents per kWh (1..10000) and a 3-letter currency code.
     app.tariff.price_cents_per_kwh: 35
     app.tariff.currency: EUR
+    # A report returns at most this many rows (stations or days); its totals always cover everything.
+    app.report.max_rows: 500
     # An active session older than this many hours is flagged for operator review (app:sessions:flag-stale).
     app.session.stale_after_hours: 12
     # Lifetime of an API token (seconds).
