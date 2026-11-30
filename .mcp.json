@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "playwright-qa": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm", "--init",
+        "--network", "csm-qa-net",
+        "--cap-drop=ALL",
+        "--security-opt", "no-new-privileges",
+        "--memory", "2g",
+        "--pids-limit", "512",
+        "-v", "${PWD}/qa-evidence:/out",
+        "mcr.microsoft.com/playwright/mcp:v0.0.86@sha256:2dfc17e08e8db54678ec965ce9ffb4100be0aa68135774d761bac9035ceb6668",
+        "--headless",
+        "--isolated",
+        "--no-sandbox",
+        "--allowed-origins", "http://nginx-qa",
+        "--output-dir", "/out",
+        "--viewport-size", "1280x800"
+      ]
+    }
+  }
+}

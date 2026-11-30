@@ -19,6 +19,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 009 | Backward compatibility, safe migration, legacy refactoring | Done | PR #6 merged (squash), `63a7de9` on `main`; CI green | [009](features/009-backward-compatibility.md) |
 | 010 | Learning guides for interview preparation | Done (docs only) | PR #6 merged, `63a7de9` on `main` | [docs/learning/](learning/README.md) |
 | 011 | Fixes from the independent cloud review | Done | PR #6 merged, `63a7de9` on `main`; `composer ci` 311 tests | [011](features/011-ultrareview-fixes.md) |
+| 015 | QA infrastructure: isolated QA stack and independent browser QA agent | In review: environment and agent verified (runs r1-r3); sign-out CSRF bug found and fixed | branch `feature/task-015-qa-infrastructure` | [015](features/015-qa-infrastructure.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 311 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).

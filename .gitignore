@@ -21,6 +21,7 @@
 
 ###> local project ###
 /.env.docker
+/qa-evidence/
 /.idea/
 /.vscode/
 ###< local project ###

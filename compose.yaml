@@ -112,8 +112,139 @@ services:
       retries: 10
       start_period: 30s
 
+  # ---------------------------------------------------------------------------------------------------------------
+  # QA environment (profile "qa", Task 015): a second, disposable copy of the application for the QA agent.
+  # It never starts with a plain `up`; name the services (see README, "QA environment"). It shares NOTHING with
+  # the development stack except the source code, which is mounted READ-ONLY:
+  #   - its own MySQL server (db-qa), data in memory only, so stopping it resets it, with its own synthetic user;
+  #   - its own PHP, worker and Nginx, on an INTERNAL network without internet or access to the development services;
+  #   - a writable tmpfs over var/ (cache, logs, sessions) because the source itself must not be written.
+  # Everything here is synthetic. Do not use `docker compose down`/`rm`/`-v` for QA (they are denied): stop and
+  # restart the *-qa services by name.
+  # ---------------------------------------------------------------------------------------------------------------
+  db-qa:
+    profiles: [qa]
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: charging_station_manager_qa
+      MYSQL_USER: qa
+      MYSQL_PASSWORD: qa_dev_password
+    # In memory: the data disappears whenever this container stops. That IS the reset.
+    tmpfs:
+      - /var/lib/mysql:size=512m
+    networks: [qa-net]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u qa -pqa_dev_password --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  php-qa:
+    profiles: [qa]
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    user: "${HOST_UID:?Set HOST_UID in .env.docker}:${HOST_GID:?Set HOST_GID in .env.docker}"
+    environment:
+      DATABASE_URL: "mysql://qa:qa_dev_password@db-qa:3306/charging_station_manager_qa?serverVersion=8.4.0&charset=utf8mb4"
+    # Only what the application needs to run, read-only. NOT the whole repository: it contains .env.local, .env.docker
+    # and .git, which the QA containers (and anything that can run PHP in them) must never see.
+    volumes:
+      - ./bin:/var/www/html/bin:ro
+      - ./config:/var/www/html/config:ro
+      - ./migrations:/var/www/html/migrations:ro
+      - ./public:/var/www/html/public:ro
+      - ./src:/var/www/html/src:ro
+      - ./templates:/var/www/html/templates:ro
+      - ./translations:/var/www/html/translations:ro
+      - ./assets:/var/www/html/assets:ro
+      - ./vendor:/var/www/html/vendor:ro
+      - ./composer.json:/var/www/html/composer.json:ro
+      - ./importmap.php:/var/www/html/importmap.php:ro
+      - ./.env:/var/www/html/.env:ro
+      - ./.env.dev:/var/www/html/.env.dev:ro
+    tmpfs:
+      - /var/www/html/var:size=256m
+    networks:
+      qa-net:
+        # The shared Nginx configuration says "php:9000"; inside qa-net that name means php-qa, never the dev php.
+        aliases: [php]
+    depends_on:
+      db-qa:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # Processes the payments of the QA application (stopping a session with a cost above zero queues one).
+  # Its queue lives in db-qa, so it can never see development messages and the development worker never sees these.
+  worker-qa:
+    profiles: [qa]
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    user: "${HOST_UID:?Set HOST_UID in .env.docker}:${HOST_GID:?Set HOST_GID in .env.docker}"
+    command: ["php", "bin/console", "messenger:consume", "async", "--time-limit=3600", "--memory-limit=128M", "-vv"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "mysql://qa:qa_dev_password@db-qa:3306/charging_station_manager_qa?serverVersion=8.4.0&charset=utf8mb4"
+    # Only what the application needs to run, read-only. NOT the whole repository: it contains .env.local, .env.docker
+    # and .git, which the QA containers (and anything that can run PHP in them) must never see.
+    volumes:
+      - ./bin:/var/www/html/bin:ro
+      - ./config:/var/www/html/config:ro
+      - ./migrations:/var/www/html/migrations:ro
+      - ./public:/var/www/html/public:ro
+      - ./src:/var/www/html/src:ro
+      - ./templates:/var/www/html/templates:ro
+      - ./translations:/var/www/html/translations:ro
+      - ./assets:/var/www/html/assets:ro
+      - ./vendor:/var/www/html/vendor:ro
+      - ./composer.json:/var/www/html/composer.json:ro
+      - ./importmap.php:/var/www/html/importmap.php:ro
+      - ./.env:/var/www/html/.env:ro
+      - ./.env.dev:/var/www/html/.env.dev:ro
+    tmpfs:
+      - /var/www/html/var:size=256m
+    networks: [qa-net]
+    depends_on:
+      db-qa:
+        condition: service_healthy
+
+  nginx-qa:
+    profiles: [qa]
+    image: nginx:1.30-alpine
+    ports:
+      - "127.0.0.1:${QA_PORT:-8081}:80"
+    volumes:
+      - ./public:/var/www/html/public:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    # qa-net: reaches php-qa and is reachable by the QA browser. qa-edge: only exists so that Docker can publish the
+    # port on 127.0.0.1 (an internal network cannot publish ports).
+    networks: [qa-net, qa-edge]
+    depends_on:
+      php-qa:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
 networks:
   app-network:
+  # Fixed names so that the QA browser container can join with `docker run --network csm-qa-net`.
+  qa-net:
+    name: csm-qa-net
+    # internal: no gateway, so nothing on this network can reach the internet, the host or the development stack.
+    internal: true
+  qa-edge:
+    name: csm-qa-edge
 
 volumes:
   db_data:
