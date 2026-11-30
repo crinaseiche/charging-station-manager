@@ -12,12 +12,12 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 002.2 | Charging station management (web CRUD) | Done | PR #3 merged (squash), `b3c6792` on `main` | [002.2](features/002.2-station-management.md) |
 | 003 | Charging station REST API | Done | PR #4 merged (squash), `4e49b4a` on `main` | [003](features/003-station-rest-api.md) |
 | 004 | Charging sessions (API and web) | Done | PR #5 merged (squash), `e06f1cd` on `main` | [004](features/004-charging-sessions.md) |
-| 005 | Asynchronous payments and invoices (Messenger, worker, events) | Implemented, verified locally by the agent; in the overnight pull request | branch `feature/task-005-payments-security-scheduling` | [005](features/005-asynchronous-payments.md) |
+| 005 | Asynchronous payments and invoices (Messenger, worker, events) | Implemented, verified locally by the agent; in pull request #6 (awaiting your review; CI green) | branch `feature/task-005-payments-security-scheduling` | [005](features/005-asynchronous-payments.md) |
 | 006 | Authentication and authorization | same | same | [006](features/006-authentication-and-authorization.md) |
 | 007 | Stale session detection, console command, Scheduler | same | same | [007](features/007-stale-session-detection.md) |
 | 008 | Reporting and database performance (EXPLAIN) | same | same | [008](features/008-session-reporting.md) |
 | 009 | Backward compatibility, safe migration, legacy refactoring | same | same | [009](features/009-backward-compatibility.md) |
-| 010 | Learning guides for interview preparation | Written (docs only) | same | [docs/learning/](learning/README.md) |
+| 010 | Learning guides for interview preparation | Written (docs only) | PR #6 | [docs/learning/](learning/README.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, CI. In the overnight pull request (not merged): payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides; `composer ci` passes with 299 tests. The API now requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
