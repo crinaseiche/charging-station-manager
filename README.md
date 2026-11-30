@@ -186,6 +186,7 @@ TOKEN=...   # paste the token
 
 # 2. use it
 curl -s 'http://localhost:8080/api/v1/stations?status=active&q=central&sort=-maxPowerKw&page=1&limit=10' -H "Authorization: Bearer $TOKEN"
+curl -s 'http://localhost:8080/api/v1/stations?occupancy=charging' -H "Authorization: Bearer $TOKEN"
 curl -s -X POST http://localhost:8080/api/v1/stations -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Demo","serialNumber":"SN-DEMO-1","address":"1 Example Street","maxPowerKw":22,"status":"active"}'
 curl -s -X PATCH http://localhost:8080/api/v1/stations/1 -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"status":"maintenance"}'

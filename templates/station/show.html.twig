@@ -5,7 +5,16 @@
 {% block body %}
     <div class="page-header">
         <h1>{{ station.name }}</h1>
-        <span class="badge badge-{{ station.status.value }}">{{ station.status.name }}</span>
+        <span>
+            <span class="badge badge-{{ station.status.value }}">{{ station.status.name }}</span>
+            {% if activeSession %}
+                <span class="badge badge-charging">Charging</span>
+            {% elseif station.status.value == 'active' %}
+                <span class="badge badge-available">Available</span>
+            {% else %}
+                <span class="badge badge-unavailable">Unavailable</span>
+            {% endif %}
+        </span>
     </div>
 
     <dl class="details">
@@ -41,7 +50,9 @@
 
     <p class="actions">
         {% if is_granted('STATION_EDIT', station) %}<a class="button" href="{{ path('app_station_edit', {id: station.id}) }}">Edit</a>{% endif %}
-        {% if is_granted('STATION_DELETE', station) %}<a class="button button-danger" href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>{% endif %}
+        {% if is_granted('STATION_DELETE', station) %}
+            {% if hasHistory %}<span class="readonly" title="A station with charging sessions cannot be deleted">Has sessions, cannot be deleted</span>{% else %}<a class="button button-danger" href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>{% endif %}
+        {% endif %}
         <a href="{{ path('app_station_index') }}">Back to the list</a>
     </p>
 {% endblock %}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Api\V1;
 
+use App\Api\ActiveSessionSummary;
 use App\Api\ApiProblem;
 use App\Api\PageMeta;
 use App\Api\StationInput;
@@ -11,6 +12,7 @@ use App\Api\StationListQuery;
 use App\Api\StationPage;
 use App\Api\StationView;
 use App\Entity\ChargingStation;
+use App\Repository\ChargingSessionRepository;
 use App\Repository\ChargingStationRepository;
 use App\Security\Voter\StationVoter;
 use App\Service\StationService;
@@ -42,6 +44,7 @@ final class StationController extends AbstractController
 
     public function __construct(
         private readonly ChargingStationRepository $repository,
+        private readonly ChargingSessionRepository $sessions,
         private readonly StationService $stations,
     ) {
     }
@@ -52,7 +55,7 @@ final class StationController extends AbstractController
     public function list(#[MapQueryString] StationListQuery $query = new StationListQuery()): JsonResponse
     {
         $total = $this->repository->countMatching($query);
-        $items = array_map(StationView::fromEntity(...), $this->repository->search($query));
+        $items = $this->views($this->repository->search($query));
 
         return $this->json(new StationPage($items, new PageMeta($query->page, $query->limit, $total, (int) ceil($total / $query->limit))));
     }
@@ -62,7 +65,7 @@ final class StationController extends AbstractController
     #[OA\Response(response: 200, description: 'The station.', content: new Model(type: StationView::class))]
     public function show(ChargingStation $station): JsonResponse
     {
-        return $this->json(StationView::fromEntity($station));
+        return $this->json($this->view($station));
     }
 
     #[Route('', name: 'api_v1_station_create', methods: ['POST'])]
@@ -74,7 +77,7 @@ final class StationController extends AbstractController
         $station = $this->stations->create($input);
 
         return $this->json(
-            StationView::fromEntity($station),
+            $this->view($station),
             Response::HTTP_CREATED,
             ['Location' => $this->generateUrl('api_v1_station_show', ['id' => $station->getId()])],
         );
@@ -89,7 +92,7 @@ final class StationController extends AbstractController
     {
         $this->stations->replace($station, $input);
 
-        return $this->json(StationView::fromEntity($station));
+        return $this->json($this->view($station));
     }
 
     #[Route('/{id<\d+>}', name: 'api_v1_station_update', methods: ['PATCH'])]
@@ -101,7 +104,7 @@ final class StationController extends AbstractController
     {
         $this->stations->update($station, $input);
 
-        return $this->json(StationView::fromEntity($station));
+        return $this->json($this->view($station));
     }
 
     #[Route('/{id<\d+>}', name: 'api_v1_station_delete', methods: ['DELETE'])]
@@ -114,5 +117,30 @@ final class StationController extends AbstractController
         $this->stations->delete($station);
 
         return new Response(status: Response::HTTP_NO_CONTENT);
+    }
+
+    private function view(ChargingStation $station): StationView
+    {
+        return $this->views([$station])[0];
+    }
+
+    /**
+     * One query for the running sessions of all given stations (instead of one per station).
+     *
+     * @param list<ChargingStation> $stations
+     *
+     * @return list<StationView>
+     */
+    private function views(array $stations): array
+    {
+        $ids = array_map(static fn (ChargingStation $station): int => $station->getId() ?? throw new \LogicException('A station without an id cannot be shown.'), $stations);
+        /** @var array<int, ActiveSessionSummary> $active */
+        $active = $this->sessions->activeForStations($ids);
+
+        return array_map(static function (ChargingStation $station) use ($active): StationView {
+            $id = $station->getId() ?? throw new \LogicException('A station without an id cannot be shown.');
+
+            return StationView::fromEntity($station, $active[$id] ?? null);
+        }, $stations);
     }
 }

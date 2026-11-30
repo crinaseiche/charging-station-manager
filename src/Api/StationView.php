@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Api;
 
 use App\Entity\ChargingStation;
+use App\Enum\StationOccupancy;
 use App\Enum\StationStatus;
+use OpenApi\Attributes as OA;
 
 /**
  * Response representation of a station: the explicit, public JSON contract.
@@ -21,10 +23,14 @@ final readonly class StationView
         public StationStatus $status,
         public \DateTimeImmutable $createdAt,
         public \DateTimeImmutable $updatedAt,
+        #[OA\Property(description: 'What is happening at the station right now, derived from the sessions (not stored): charging when a session is active, otherwise available when status is active, otherwise unavailable. `status` says whether the station is in service.')]
+        public StationOccupancy $occupancy,
+        #[OA\Property(description: 'The running session, or null when nobody is charging.', nullable: true)]
+        public ?ActiveSessionSummary $activeSession,
     ) {
     }
 
-    public static function fromEntity(ChargingStation $station): self
+    public static function fromEntity(ChargingStation $station, ?ActiveSessionSummary $activeSession = null): self
     {
         return new self(
             $station->getId() ?? throw new \LogicException('A station without an id cannot be shown.'),
@@ -35,6 +41,8 @@ final readonly class StationView
             $station->getStatus(),
             $station->getCreatedAt(),
             $station->getUpdatedAt(),
+            StationOccupancy::resolve($station->getStatus(), null !== $activeSession),
+            $activeSession,
         );
     }
 }

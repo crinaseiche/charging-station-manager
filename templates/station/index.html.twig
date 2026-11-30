@@ -8,8 +8,24 @@
         {% if is_granted('ROLE_ADMIN') %}<a class="button" href="{{ path('app_station_new') }}">New station</a>{% endif %}
     </div>
 
+    <form class="filters" method="get" action="{{ path('app_station_index') }}">
+        <label for="occupancy">Occupancy</label>
+        <select id="occupancy" name="occupancy">
+            <option value="">All</option>
+            {% for option in occupancies %}
+                <option value="{{ option.value }}"{{ occupancy is same as(option) ? ' selected' : '' }}>{{ option.name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="button">Filter</button>
+        {% if occupancy %}<a href="{{ path('app_station_index') }}">Clear</a>{% endif %}
+    </form>
+
     {% if stations is empty %}
-        <p class="empty">No charging stations yet.{% if is_granted('ROLE_ADMIN') %} <a href="{{ path('app_station_new') }}">Create the first one.</a>{% endif %}</p>
+        {% if occupancy %}
+            <p class="empty">No stations with this occupancy.</p>
+        {% else %}
+            <p class="empty">No charging stations yet.{% if is_granted('ROLE_ADMIN') %} <a href="{{ path('app_station_new') }}">Create the first one.</a>{% endif %}</p>
+        {% endif %}
     {% else %}
         <table>
             <thead>
@@ -19,6 +35,7 @@
                     <th>Address</th>
                     <th class="number">Max power (kW)</th>
                     <th>Status</th>
+                    <th>Availability</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -30,10 +47,24 @@
                         <td>{{ station.address }}</td>
                         <td class="number">{{ station.maxPowerKw }}</td>
                         <td><span class="badge badge-{{ station.status.value }}">{{ station.status.name }}</span></td>
+                        {% set active = activeSessions[station.id] ?? null %}
+                        <td>
+                            {% if active %}
+                                <span class="badge badge-charging">Charging</span>
+                                since {{ active.startedAt|date('Y-m-d H:i:s') }} UTC
+                                <a href="{{ path('app_session_show', {id: active.id}) }}">Session #{{ active.id }}</a>
+                            {% elseif station.status.value == 'active' %}
+                                <span class="badge badge-available">Available</span>
+                            {% else %}
+                                <span class="badge badge-unavailable">Unavailable</span>
+                            {% endif %}
+                        </td>
                         <td class="actions">
                             <a href="{{ path('app_station_show', {id: station.id}) }}">View</a>
                             {% if is_granted('STATION_EDIT', station) %}<a href="{{ path('app_station_edit', {id: station.id}) }}">Edit</a>{% endif %}
-                            {% if is_granted('STATION_DELETE', station) %}<a href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>{% endif %}
+                            {% if is_granted('STATION_DELETE', station) %}
+                                {% if station.id in withHistory %}<span class="readonly" title="A station with charging sessions cannot be deleted">Has sessions</span>{% else %}<a href="{{ path('app_station_delete', {id: station.id}) }}">Delete</a>{% endif %}
+                            {% endif %}
                         </td>
                     </tr>
                 {% endfor %}

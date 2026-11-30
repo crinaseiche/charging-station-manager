@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\ChargingStation;
+use App\Enum\StationOccupancy;
 use App\Form\ChargingStationType;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\ChargingStationRepository;
@@ -31,10 +32,23 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class StationController extends AbstractController
 {
     #[Route('', name: 'app_station_index', methods: ['GET'])]
-    public function index(ChargingStationRepository $stations): Response
+    public function index(Request $request, ChargingStationRepository $stations, ChargingSessionRepository $sessions): Response
     {
+        // An unknown or malformed value (also an array such as ?occupancy[]=x) is ignored: all stations are shown.
+        // InputBag::getString() would answer 400 for an array, so the raw value is read and checked here.
+        $raw = $request->query->all()['occupancy'] ?? null;
+        $occupancy = \is_string($raw) ? StationOccupancy::tryFrom($raw) : null;
+        $list = $stations->findForList($occupancy);
+        $ids = array_map(static fn (ChargingStation $station): int => $station->getId() ?? 0, $list);
+
         return $this->render('station/index.html.twig', [
-            'stations' => $stations->findBy([], ['name' => 'ASC', 'id' => 'ASC']),
+            'stations' => $list,
+            'occupancy' => $occupancy,
+            'occupancies' => StationOccupancy::cases(),
+            // Two queries for the whole page, whatever the number of stations (no N+1).
+            'activeSessions' => $sessions->activeForStations($ids),
+            // Only admins can delete, so only they need to know which stations have a history (Delete is hidden there).
+            'withHistory' => $this->isGranted('ROLE_ADMIN') ? $sessions->stationIdsWithSessions($ids) : [],
         ]);
     }
 
@@ -71,6 +85,7 @@ final class StationController extends AbstractController
         return $this->render('station/show.html.twig', [
             'station' => $station,
             'activeSession' => $sessions->findActiveForStation($station),
+            'hasHistory' => $sessions->existsForStation($station),
         ]);
     }
 
