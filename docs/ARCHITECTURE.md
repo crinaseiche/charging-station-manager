@@ -52,6 +52,9 @@ tests/ (Entity, Controller, Api, Service, Security, Report, Command)   unit, int
 docs/                               this documentation; docs/learning/ = interview guides
 ```
 
+## QA environment
+Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `php-qa` and `worker-qa` (an allowlist of source directories read-only, no `.env.local`, `.env.docker` or `.git`; tmpfs `var/`), `nginx-qa` (`127.0.0.1:8081`) on the internal network `csm-qa-net` without internet, host or development services. The browser QA agent (`.mcp.json`, `.claude/agents/qa-tester.md`) joins that network only. See [docs/qa/README.md](qa/README.md) and [Task 015](features/015-qa-infrastructure.md).
+
 ## Configuration
 `.env.docker` (ignored) feeds Compose; Compose builds `DATABASE_URL` and injects it into `php`, overriding the placeholder in `.env`. `.env.local` (ignored) holds `APP_SECRET`. Details: [ADR-0002](decisions/0002-environment-configuration-and-credentials.md).
 

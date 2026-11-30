@@ -22,6 +22,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 012 | Station occupancy: availability, active session, filter | Implemented, verified locally by the agent; awaiting your review | branch `feature/task-012-station-occupancy` | [012](features/012-station-occupancy.md) |
 | 013 | Pagination and filters for the web stations list | Planned (starts after Task 012 is merged) | [plan](features/013-station-list-pagination.md) | [013](features/013-station-list-pagination.md) |
 | 014 | Pagination for the web sessions list | Planned (after Task 013) | [plan](features/014-session-list-pagination.md) | [014](features/014-session-list-pagination.md) |
+| 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 311 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).

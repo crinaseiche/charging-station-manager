@@ -223,6 +223,30 @@ docker compose --env-file .env.docker exec php php bin/console app:sessions:flag
 
 Simulated payment outcomes depend on the station's **serial number**: a serial containing `PAY-FLAKY` fails twice then succeeds, `PAY-DECLINE` is declined, `PAY-DOWN` exhausts the retries and lands in the failure transport (replay it with `messenger:failed:retry`); every other serial succeeds. Details, real log excerpts and recovery steps: [docs/learning/messenger-and-payments.md](docs/learning/messenger-and-payments.md) and [docs/learning/console-and-scheduler.md](docs/learning/console-and-scheduler.md). After a deployment or `cache:clear`, restart the worker and the scheduler (a long-running process can crash when the compiled container it loaded is replaced; Docker restarts it automatically).
 
+## QA environment (optional, Task 015)
+
+A disposable second copy of the application for the browser QA agent ([docs/qa/README.md](docs/qa/README.md)). It shares nothing with development except the source code (an allowlist of directories, mounted read-only) and never starts with a plain `up`. Every command names the QA services; **never use `down`, `rm` or `-v` with `--profile qa`**, because the profile adds to the default services and would stop the development stack too.
+
+```bash
+# Start (builds the PHP image for QA on first use). QA app: http://localhost:8081
+docker compose --env-file .env.docker --profile qa up -d --build db-qa php-qa worker-qa nginx-qa
+docker compose --env-file .env.docker --profile qa exec php-qa php bin/console doctrine:migrations:migrate -n
+docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dev-users:create
+
+# Reset to an empty database: db-qa keeps its data in memory, so restarting it wipes it. Then migrate and create users again.
+docker compose --env-file .env.docker --profile qa restart db-qa
+# After php-qa was recreated, also restart nginx-qa (it caches the old address and answers 502):
+docker compose --env-file .env.docker --profile qa restart nginx-qa
+
+# Stop (nothing is deleted except the in-memory data)
+docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa
+```
+
+- `--profile qa` switches the QA services on; naming them makes sure only they are touched.
+- `db-qa` has its own MySQL server and user (synthetic credentials in `compose.yaml`); it has no development data.
+- The QA containers sit on the internal network `csm-qa-net`: no internet, no host, no development services. `nginx-qa` is additionally on `csm-qa-edge` only so that port 8081 can be published on `127.0.0.1`.
+- The browser agent: `.mcp.json` starts the pinned Playwright MCP image on `csm-qa-net`; the `qa-tester` agent may use 19 browser tools and nothing else. Screenshots go to the git-ignored `qa-evidence/`.
+
 ## Quality checks
 
 The same checks run in GitHub Actions (pull requests to `main`, pushes to `main`) and locally in Docker, through Composer scripts:
