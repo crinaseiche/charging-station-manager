@@ -20,7 +20,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 010 | Learning guides for interview preparation | Done (docs only) | PR #6 merged, `63a7de9` on `main` | [docs/learning/](learning/README.md) |
 | 011 | Fixes from the independent cloud review | Done | PR #6 merged, `63a7de9` on `main`; `composer ci` 311 tests | [011](features/011-ultrareview-fixes.md) |
 | 012 | Station occupancy: availability, active session, filter | In review: `composer ci` green (350 tests), independent browser QA 13/13 passed | branch `feature/task-012-station-occupancy` | [012](features/012-station-occupancy.md) |
-| 013 | Pagination and filters for the web stations list | Planned (starts after Task 012 is merged) | [plan](features/013-station-list-pagination.md) | [013](features/013-station-list-pagination.md) |
+| 013 | Pagination and filters for the web stations list | In review: `composer ci` green (474 tests), independent browser QA, no index needed (EXPLAIN) | `feature/task-013-station-list-pagination` | [013](features/013-station-list-pagination.md) |
 | 014 | Pagination for the web sessions list | Planned (after Task 013) | [plan](features/014-session-list-pagination.md) | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 

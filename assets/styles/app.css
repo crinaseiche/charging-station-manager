@@ -244,6 +244,24 @@ form.filters label {
     margin: 0;
 }
 
-form.filters select {
+form.filters select,
+form.filters input[type="search"] {
     width: auto;
+}
+
+/* Many filters: let them wrap instead of making the page wider. */
+form.filters {
+    flex-wrap: wrap;
+}
+
+.pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.pager-summary {
+    margin-right: auto;
 }

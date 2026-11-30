@@ -8,21 +8,31 @@
         {% if is_granted('ROLE_ADMIN') %}<a class="button" href="{{ path('app_station_new') }}">New station</a>{% endif %}
     </div>
 
+    {# Submitting the form sends no "page", so a new filter always starts on page 1. #}
     <form class="filters" method="get" action="{{ path('app_station_index') }}">
+        <label for="q">Search</label>
+        <input type="search" id="q" name="q" value="{{ input.q }}" maxlength="150" placeholder="Name, address or serial number">
+        <label for="status">Status</label>
+        <select id="status" name="status">
+            <option value="">All</option>
+            {% for option in statuses %}
+                <option value="{{ option.value }}"{{ input.status is same as(option) ? ' selected' : '' }}>{{ option.name }}</option>
+            {% endfor %}
+        </select>
         <label for="occupancy">Occupancy</label>
         <select id="occupancy" name="occupancy">
             <option value="">All</option>
             {% for option in occupancies %}
-                <option value="{{ option.value }}"{{ occupancy is same as(option) ? ' selected' : '' }}>{{ option.name }}</option>
+                <option value="{{ option.value }}"{{ input.occupancy is same as(option) ? ' selected' : '' }}>{{ option.name }}</option>
             {% endfor %}
         </select>
         <button type="submit" class="button">Filter</button>
-        {% if occupancy %}<a href="{{ path('app_station_index') }}">Clear</a>{% endif %}
+        {% if filters %}<a href="{{ path('app_station_index') }}">Clear</a>{% endif %}
     </form>
 
     {% if stations is empty %}
-        {% if occupancy %}
-            <p class="empty">No stations with this occupancy.</p>
+        {% if filters %}
+            <p class="empty">No stations match these filters. <a href="{{ path('app_station_index') }}">Clear the filters.</a></p>
         {% else %}
             <p class="empty">No charging stations yet.{% if is_granted('ROLE_ADMIN') %} <a href="{{ path('app_station_new') }}">Create the first one.</a>{% endif %}</p>
         {% endif %}
@@ -70,5 +80,15 @@
                 {% endfor %}
             </tbody>
         </table>
+
+        {# Every link keeps the active filters; only the page changes. "meta" has the same fields as the REST API. #}
+        <nav class="pager" aria-label="Pagination">
+            <span class="pager-summary">Showing {{ (meta.page - 1) * meta.limit + 1 }}-{{ min(meta.page * meta.limit, meta.total) }} of {{ meta.total }}</span>
+            {% if meta.pages > 1 %}
+                {% if meta.page > 1 %}<a rel="prev" href="{{ path('app_station_index', filters|merge({page: meta.page - 1})) }}">Previous</a>{% else %}<span class="readonly">Previous</span>{% endif %}
+                <span>Page {{ meta.page }} of {{ meta.pages }}</span>
+                {% if meta.page < meta.pages %}<a rel="next" href="{{ path('app_station_index', filters|merge({page: meta.page + 1})) }}">Next</a>{% else %}<span class="readonly">Next</span>{% endif %}
+            {% endif %}
+        </nav>
     {% endif %}
 {% endblock %}

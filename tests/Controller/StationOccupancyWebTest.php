@@ -96,7 +96,7 @@ final class StationOccupancyWebTest extends WebTestCase
         $this->createStation('SN-A');
 
         $this->client->request('GET', '/stations?occupancy=charging');
-        self::assertSelectorTextContains('.empty', 'No stations with this occupancy.');
+        self::assertSelectorTextContains('.empty', 'No stations match these filters.');
 
         $this->client->request('GET', '/stations?occupancy=busy');
         self::assertResponseIsSuccessful();
