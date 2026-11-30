@@ -143,6 +143,22 @@ final class WebSecurityTest extends WebTestCase
         self::assertResponseIsSuccessful('the session is still alive');
     }
 
+    /**
+     * Regression (found by the QA agent, Task 015): once a Symfony form (e.g. new station) has used the double-submit
+     * CSRF check, the session remembers it and refuses a later token that lacks it. The hand-written login and logout
+     * forms therefore must carry the csrf-protection Stimulus controller, which adds the double-submit cookie and token.
+     * PHPUnit cannot run that JavaScript, so this test guards the markup it depends on.
+     */
+    public function testHandWrittenCsrfFormsLoadTheCsrfProtectionController(): void
+    {
+        $this->client->request('GET', '/login');
+        self::assertSelectorExists('form[action="/login"] input[name="_csrf_token"][data-controller="csrf-protection"]');
+
+        $this->loginAs($this->client, 'ROLE_ADMIN');
+        $this->client->request('GET', '/stations');
+        self::assertSelectorExists('form[action="/logout"] input[name="_csrf_token"][data-controller="csrf-protection"]');
+    }
+
     // ---- what each role may do -------------------------------------------------------------
 
     public function testAViewerCanReadButSeesNoActionButtons(): void
