@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Entity\ChargingStation;
 use App\Enum\StationOccupancy;
+use App\Enum\StationStatus;
 use App\Form\ChargingStationType;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\ChargingStationRepository;
@@ -13,6 +14,7 @@ use App\Security\Voter\StationVoter;
 use App\Service\DuplicateSerialNumberException;
 use App\Service\StationHasSessionsException;
 use App\Service\StationService;
+use App\Web\StationListInput;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -34,16 +36,21 @@ final class StationController extends AbstractController
     #[Route('', name: 'app_station_index', methods: ['GET'])]
     public function index(Request $request, ChargingStationRepository $stations, ChargingSessionRepository $sessions): Response
     {
-        // An unknown or malformed value (also an array such as ?occupancy[]=x) is ignored: all stations are shown.
-        // InputBag::getString() would answer 400 for an array, so the raw value is read and checked here.
-        $raw = $request->query->all()['occupancy'] ?? null;
-        $occupancy = \is_string($raw) ? StationOccupancy::tryFrom($raw) : null;
-        $list = $stations->findForList($occupancy);
+        // Forgiving: a bad value in the URL is ignored or clamped, never an error page (the REST API is the strict one).
+        $input = StationListInput::fromQuery($request->query->all());
+
+        // Count first: the number of pages is needed to clamp a page that is too far (?page=999) to the last one.
+        $meta = $input->meta($stations->countMatching($input->toQuery(1)));
+        $list = $meta->total > 0 ? $stations->search($input->toQuery($meta->page)) : [];
         $ids = array_map(static fn (ChargingStation $station): int => $station->getId() ?? 0, $list);
 
         return $this->render('station/index.html.twig', [
             'stations' => $list,
-            'occupancy' => $occupancy,
+            // The same envelope as the REST API (an empty result: page 1, pages 0, total 0).
+            'meta' => $meta,
+            'filters' => $input->filters(),
+            'input' => $input,
+            'statuses' => StationStatus::cases(),
             'occupancies' => StationOccupancy::cases(),
             // Two queries for the whole page, whatever the number of stations (no N+1).
             'activeSessions' => $sessions->activeForStations($ids),

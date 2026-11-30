@@ -16,6 +16,7 @@ Short guides tied to **this** project's code (real files, real commands, real me
 | 10 | [docker-ci-deployment.md](docker-ci-deployment.md) | compose services, health checks, CI, from here to production |
 | 11 | [legacy-code-and-compatibility.md](legacy-code-and-compatibility.md) | API evolution, expand/backfill/contract migration, safe refactoring |
 | 12 | [secure-ai-assisted-development.md](secure-ai-assisted-development.md) | sandbox, permissions, independent review, threats and controls |
+| 13 | [pagination-and-search.md](pagination-and-search.md) | offset vs cursor, deterministic sorting, COUNT cost, filesort, leading-wildcard LIKE, sharing the repository and DTO between web and API |
 
 Decisions and the "why": [../decisions/README.md](../decisions/README.md). What exists and what was verified: [../features/](../features/) and [../ROADMAP.md](../ROADMAP.md).
 

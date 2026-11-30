@@ -52,23 +52,6 @@ class ChargingStationRepository extends ServiceEntityRepository
     }
 
     /**
-     * All stations, optionally narrowed to one occupancy, ordered by name (the web list is not paginated).
-     *
-     * @return list<ChargingStation>
-     */
-    public function findForList(?StationOccupancy $occupancy): array
-    {
-        /** @var list<ChargingStation> $stations */
-        $stations = $this->applyOccupancy($this->createQueryBuilder('s'), $occupancy)
-            ->orderBy('s.name', \SortDirection::Ascending)
-            ->addOrderBy('s.id', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
-
-        return $stations;
-    }
-
-    /**
      * Occupancy is not a column, so the filter asks the sessions table with a correlated EXISTS subquery.
      * EXISTS (not a JOIN): it only needs "is there a row?", so it cannot multiply the station rows. MySQL turns it
      * into a semi-join (anti-join for NOT EXISTS) that reads only the active sessions through a covering index with

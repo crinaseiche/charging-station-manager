@@ -165,8 +165,10 @@ services:
       - ./importmap.php:/var/www/html/importmap.php:ro
       - ./.env:/var/www/html/.env:ro
       - ./.env.dev:/var/www/html/.env.dev:ro
+    # mode=1777 (Docker's default for a new tmpfs) is set explicitly: after `docker compose restart` the tmpfs came back
+    # without it, the non-root user could no longer create var/cache and the worker crash-looped (Task 013 notes).
     tmpfs:
-      - /var/www/html/var:size=256m
+      - /var/www/html/var:size=256m,mode=1777
     networks:
       qa-net:
         # The shared Nginx configuration says "php:9000"; inside qa-net that name means php-qa, never the dev php.
@@ -209,8 +211,10 @@ services:
       - ./importmap.php:/var/www/html/importmap.php:ro
       - ./.env:/var/www/html/.env:ro
       - ./.env.dev:/var/www/html/.env.dev:ro
+    # mode=1777 (Docker's default for a new tmpfs) is set explicitly: after `docker compose restart` the tmpfs came back
+    # without it, the non-root user could no longer create var/cache and the worker crash-looped (Task 013 notes).
     tmpfs:
-      - /var/www/html/var:size=256m
+      - /var/www/html/var:size=256m,mode=1777
     networks: [qa-net]
     depends_on:
       db-qa:
