@@ -127,6 +127,10 @@ td.actions a {
     font-size: 0.9rem;
 }
 
+.badge-stale {
+    color: #a40000;
+}
+
 .badge-completed,
 .badge-payment-pending,
 .badge-inactive {

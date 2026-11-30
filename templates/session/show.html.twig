@@ -13,6 +13,11 @@
         <span class="badge badge-{{ session.status.value }}">{{ session.status.name }}</span>
     </div>
 
+    {% if session.stale and session.status.value == 'active' %}
+        <div class="flash flash-error" role="alert">This session has been active since {{ session.startedAt|date('Y-m-d H:i') }} UTC and was flagged for review on {{ session.staleFlaggedAt|date('Y-m-d H:i') }} UTC.
+            Check the charge point; stop the session with the real meter reading below if it is finished.</div>
+    {% endif %}
+
     <dl class="details">
         <dt>Station</dt>
         <dd><a href="{{ path('app_station_show', {id: session.station.id}) }}">{{ session.station.name }}</a></dd>

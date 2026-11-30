@@ -15,3 +15,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0009](0009-charging-sessions.md) | Charging sessions, locking and money | Accepted | 004 |
 | [0010](0010-asynchronous-payments-with-messenger.md) | Asynchronous payments with Symfony Messenger | Accepted | 005 |
 | [0011](0011-authentication-and-authorization.md) | Authentication and authorization | Accepted | 006 |
+| [0012](0012-stale-session-detection-and-scheduler.md) | Stale session detection with console command and Scheduler | Accepted | 007 |

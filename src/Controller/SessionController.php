@@ -25,10 +25,13 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
 final class SessionController extends AbstractController
 {
     #[Route('/sessions', name: 'app_session_index', methods: ['GET'])]
-    public function index(ChargingSessionRepository $sessions): Response
+    public function index(Request $request, ChargingSessionRepository $sessions): Response
     {
+        $onlyStale = $request->query->getBoolean('stale');
+
         return $this->render('session/index.html.twig', [
-            'sessions' => $sessions->search(new SessionListQuery(limit: 50)),
+            'sessions' => $sessions->search(new SessionListQuery(limit: 50, stale: $onlyStale ? true : null)),
+            'onlyStale' => $onlyStale,
         ]);
     }
 

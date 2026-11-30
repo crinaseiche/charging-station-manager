@@ -1,4 +1,7 @@
 twig:
+    # Every date the templates print is shown in UTC (and labelled UTC); the database stores UTC.
+    date:
+        timezone: UTC
     file_name_pattern: '*.twig'
 
 when@test:

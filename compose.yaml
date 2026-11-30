@@ -26,7 +26,7 @@ services:
       retries: 5
       start_period: 10s
 
-  # Messenger worker: consumes the queued payment messages (and, later, the scheduler) from MySQL.
+  # Messenger worker: consumes the queued payment messages (async).
   # Same image and code as `php`, but runs the consumer instead of PHP-FPM.
   #   docker compose --env-file .env.docker logs -f worker     follow what the worker does
   #   docker compose --env-file .env.docker stop worker        stop it (messages wait in the queue)
@@ -55,6 +55,25 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  # Scheduler: runs the recurring jobs of src/Schedule.php (stale-session detection, token purge) by consuming the
+  # scheduler_default transport. A separate service on purpose: a slow or failing job cannot hold up payments, and
+  # there is exactly ONE scheduler (do not scale this service; every instance would run every job).
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    user: "${HOST_UID:?Set HOST_UID in .env.docker}:${HOST_GID:?Set HOST_GID in .env.docker}"
+    command: ["php", "bin/console", "messenger:consume", "scheduler_default", "--time-limit=3600", "--memory-limit=128M", "-vv"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+    volumes:
+      - ./:/var/www/html
+    networks: [app-network]
+    depends_on:
+      db:
+        condition: service_healthy
 
   nginx:
     image: nginx:1.30-alpine

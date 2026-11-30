@@ -25,6 +25,8 @@ final class SessionListQuery
         public ?int $stationId = null,
         #[OA\Property(description: 'Only sessions with this status.')]
         public ?SessionStatus $status = null,
+        #[OA\Property(description: 'true: only sessions flagged for operator review (active for unusually long); false: only the others.')]
+        public ?bool $stale = null,
     ) {
     }
 

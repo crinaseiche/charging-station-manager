@@ -219,6 +219,23 @@ final class SessionControllerTest extends WebTestCase
         self::assertSelectorTextContains('tbody', 'Central Station');
     }
 
+    public function testStaleSessionsAreMarkedInTheListAndOnTheSessionPage(): void
+    {
+        $this->startOnPage($this->createStation('SN-STALE'), '0');
+        $session = $this->onlySession();
+        $this->entityManager()->getConnection()->executeStatement("UPDATE charging_session SET started_at = '2020-01-01 00:00:00'");
+        self::getContainer()->get(\App\Service\StaleSessionDetector::class)->flagStaleSessions();
+
+        $this->client->request('GET', '/sessions');
+        self::assertSelectorTextContains('.badge-stale', 'Review');
+
+        $this->client->request('GET', '/sessions?stale=1');
+        self::assertSelectorTextContains('tbody', 'Central Station');
+
+        $this->client->request('GET', '/sessions/'.$session->getId());
+        self::assertSelectorTextContains('.flash-error', 'flagged for review');
+    }
+
     public function testTheListShowsAnEmptyState(): void
     {
         $this->client->request('GET', '/sessions');

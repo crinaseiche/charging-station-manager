@@ -29,6 +29,9 @@ final readonly class SessionView
         public string $currency,
         #[OA\Property(description: 'Total cost in cents; null while the session is active.')]
         public ?int $costCents,
+        #[OA\Property(description: 'true when the session has been active for unusually long and awaits operator review.')]
+        public bool $stale,
+        public ?\DateTimeImmutable $staleFlaggedAt,
     ) {
     }
 
@@ -46,6 +49,8 @@ final readonly class SessionView
             $session->getPriceCentsPerKwh(),
             $session->getCurrency(),
             $session->getCostCents(),
+            $session->isStale(),
+            $session->getStaleFlaggedAt(),
         );
     }
 }

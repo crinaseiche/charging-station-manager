@@ -375,6 +375,27 @@ final class SessionApiTest extends WebTestCase
         self::assertSame(3, $body['meta']['pages']);
     }
 
+    public function testStaleSessionsAreMarkedAndCanBeFiltered(): void
+    {
+        $old = $this->startSession($this->createStation('SN-OLD'));
+        $this->startSession($this->createStation('SN-NEW'));
+        $this->entityManager()->getConnection()->executeStatement(
+            "UPDATE charging_session SET started_at = '2020-01-01 00:00:00' WHERE id = ?",
+            [$old['id']],
+        );
+        self::getContainer()->get(\App\Service\StaleSessionDetector::class)->flagStaleSessions();
+
+        $stale = $this->api('GET', '/api/v1/sessions?stale=true');
+        self::assertSame([$old['id']], array_column($stale['data'], 'id'));
+        self::assertTrue($stale['data'][0]['stale']);
+        self::assertNotNull($stale['data'][0]['staleFlaggedAt']);
+
+        $others = $this->api('GET', '/api/v1/sessions?stale=false');
+        self::assertCount(1, $others['data']);
+        self::assertFalse($others['data'][0]['stale']);
+        self::assertNull($others['data'][0]['staleFlaggedAt']);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

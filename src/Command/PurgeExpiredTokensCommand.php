@@ -12,7 +12,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Deletes expired API tokens. The scheduler runs the same code every hour (see App\Scheduler\MainSchedule).
+ * Deletes expired API tokens. The scheduler runs the same code every hour (see App\Schedule).
  */
 #[AsCommand(name: 'app:tokens:purge-expired', description: 'Delete expired API tokens')]
 final class PurgeExpiredTokensCommand extends Command
