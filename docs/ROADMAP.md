@@ -19,16 +19,16 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 009 | Backward compatibility, safe migration, legacy refactoring | Done | PR #6 merged (squash), `63a7de9` on `main`; CI green | [009](features/009-backward-compatibility.md) |
 | 010 | Learning guides for interview preparation | Done (docs only) | PR #6 merged, `63a7de9` on `main` | [docs/learning/](learning/README.md) |
 | 011 | Fixes from the independent cloud review | Done | PR #6 merged, `63a7de9` on `main`; `composer ci` 311 tests | [011](features/011-ultrareview-fixes.md) |
-| 012 | Station occupancy: availability, active session, filter | In review: `composer ci` green (350 tests), independent browser QA 13/13 passed | branch `feature/task-012-station-occupancy` | [012](features/012-station-occupancy.md) |
-| 013 | Pagination and filters for the web stations list | In review: `composer ci` green (474 tests), independent browser QA, no index needed (EXPLAIN) | `feature/task-013-station-list-pagination` | [013](features/013-station-list-pagination.md) |
-| 014 | Pagination for the web sessions list | Planned (after Task 013) | [plan](features/014-session-list-pagination.md) | [014](features/014-session-list-pagination.md) |
+| 012 | Station occupancy: availability, active session, filter | Done | PR #9 merged, `992caf8` on `main`; independent browser QA 13/13 | [012](features/012-station-occupancy.md) |
+| 013 | Pagination and filters for the web stations list | Done | PR #10 merged, `a871fa3` on `main`; independent browser QA 15/15, no index needed (EXPLAIN) | [013](features/013-station-list-pagination.md) |
+| 014 | Pagination for the web sessions list | In review: `composer ci` green (549 tests), EXPLAIN-driven "ids first" query, independent browser QA 18/18 | branch `feature/task-014-session-list-pagination` | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 
 ## Current state and next step
-- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 311 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
+- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 474 tests (549 with Task 014). The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: review and merge Task 012 (station occupancy), then Task 013 (web stations list pagination) and Task 014 (web sessions list pagination). Candidates after that: switch the report to `energy_wh` (compatibility roadmap step), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: Task 014 is the last planned task; feature freeze until the interview. Candidates after that: switch the report to `energy_wh` (compatibility roadmap step), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").

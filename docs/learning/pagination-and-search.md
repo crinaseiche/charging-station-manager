@@ -44,10 +44,17 @@ The web stations list (`/stations`) is paged (20 per page) and filtered (`status
 - Result: a filter fixed in the repository is fixed for both; the web UI cannot drift from the API. The price: the web list sorts only by name (the DTO could sort by more, the UI does not offer it).
 - Laravel: a FormRequest + query scope reused by a web controller and an API resource controller.
 
+## 7. Ids first (deferred join): a plan that flips with the offset (Task 014)
+- The sessions list needs the station of every row, so the page query was `SELECT session, station FROM session JOIN station ORDER BY started_at DESC, id DESC LIMIT 20 OFFSET n`. On 100,000 sessions MySQL answered it from the `started_at` index (reverse scan, stop after n + 20 rows, 0.2 to 0.8 ms) up to page 10, then **switched to a table scan and a sort of all rows** from about page 25 (60 to 240 ms). The cost model thinks the join makes the index walk expensive; it is wrong for a small LIMIT.
+- Fix without a new index: **ask for the ids first** (`SELECT id ... ORDER BY started_at DESC, id DESC LIMIT 20 OFFSET n`: a covering index scan, 0.1 ms at page 25, 20 ms at the very last page), then load those 20 rows and their stations by primary key (`WHERE id IN (...)`) and hand them out in the order of the ids. This is called a deferred join (join late, on 20 rows). Cost: one more small query and a reorder in PHP.
+- The same trick fixed the filter "flagged for review": the filter column was not in the index used for the sort, so MySQL read up to 99,862 index entries to find 20 flagged rows (159 ms); ids-only used the stale index (0.17 ms).
+- Lessons for the interview: (1) a query plan is not stable across parameter values: measure page 1 *and* deep pages; (2) the optimizer's row estimates for a small `LIMIT` can be off by orders of magnitude; (3) prefer shaping the query (covering index, ids first) over hints or new indexes when it solves it; (4) an index (here `(stale_flagged_at, started_at)`) helped the filtered query but not the deep unfiltered pages, so measure each candidate.
+
 ## Interview questions
 - *Offset or cursor?* Offset: page numbers and totals, cost grows with depth, rows can shift between pages. Cursor: stable cost with a matching index, no totals or random access.
 - *Why add `id` to `ORDER BY`?* Ties. Without it MySQL may return equal-name rows in different orders per query. It makes the order total, not the pages immune to concurrent changes.
 - *Why is the count slow on a big table?* InnoDB counts rows by scanning an index; cost is linear.
 - *What does "constant number of queries" prove?* No N+1. Not that the time is constant.
 - *Why a page number such as 99999999999999999999 does not overflow?* Only ASCII digits are accepted; more than nine digits means "very far"; the value is clamped to the last page before it can become an `OFFSET`.
+- *The first page is fast and page 30 is 60x slower: why?* The optimizer chose a different plan for a larger offset (scan and sort instead of walking the index). Ids first (deferred join) keeps the cheap plan.
 - *Strict or forgiving input?* API 422 (machines need errors); web UI ignores or clamps (people mistype URLs).

@@ -125,25 +125,56 @@ class ChargingSessionRepository extends ServiceEntityRepository
     }
 
     /**
-     * One page of sessions, newest first. The station is loaded in the same query (fetch join),
-     * so showing the station of every row does not cost one extra query per row (N+1).
+     * One page of sessions, newest first (the id breaks ties). The station is loaded in the same query as the
+     * sessions (fetch join), so showing the station of every row does not cost one extra query per row (N+1).
+     *
+     * Two steps on purpose ("ids first"): step 1 asks only for the ids of the page, which MySQL answers from the
+     * covering index on started_at (or the stale index) without touching the table; step 2 loads those few rows by
+     * primary key. A single query with the join made MySQL abandon the index from about the 25th page on and sort
+     * all rows (measured on 100,000 sessions: 0.8 ms for page 10, 60 to 240 ms from page 25; the review filter read
+     * almost the whole index to find 20 flagged rows). One more constant query, no index, same result and order.
      *
      * @return list<ChargingSession>
      */
     public function search(SessionListQuery $query): array
     {
-        /** @var list<ChargingSession> $sessions */
-        $sessions = $this->filtered($query)
-            ->join('s.station', 'st')
-            ->addSelect('st')
+        /** @var list<int|string> $found */
+        $found = $this->filtered($query)
+            ->select('s.id')
             ->orderBy('s.startedAt', \SortDirection::Descending)
             ->addOrderBy('s.id', \SortDirection::Descending)
             ->setFirstResult($query->offset())
             ->setMaxResults($query->limit)
             ->getQuery()
+            ->getSingleColumnResult();
+        $ids = array_map('intval', $found);
+        if ([] === $ids) {
+            return [];
+        }
+
+        /** @var list<ChargingSession> $sessions */
+        $sessions = $this->createQueryBuilder('s')
+            ->join('s.station', 'st')
+            ->addSelect('st')
+            ->where('s.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
             ->getResult();
 
-        return $sessions;
+        // IN (...) does not keep the order of step 1: hand the sessions out in the order of the ids. A session that was
+        // deleted between the two steps is simply not there.
+        $byId = [];
+        foreach ($sessions as $session) {
+            $byId[(int) $session->getId()] = $session;
+        }
+        $ordered = [];
+        foreach ($ids as $id) {
+            if (isset($byId[$id])) {
+                $ordered[] = $byId[$id];
+            }
+        }
+
+        return $ordered;
     }
 
     public function countMatching(SessionListQuery $query): int
