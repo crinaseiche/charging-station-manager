@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
-use App\Api\SessionListQuery;
 use App\Entity\ChargingSession;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\InvoiceRepository;
@@ -12,6 +11,7 @@ use App\Repository\PaymentRepository;
 use App\Service\ConflictException;
 use App\Service\SessionService;
 use App\Service\StationNotFoundException;
+use App\Web\SessionListInput;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,11 +27,18 @@ final class SessionController extends AbstractController
     #[Route('/sessions', name: 'app_session_index', methods: ['GET'])]
     public function index(Request $request, ChargingSessionRepository $sessions): Response
     {
-        $onlyStale = $request->query->getBoolean('stale');
+        // Forgiving: a bad value in the URL is ignored or clamped, never an error page (the REST API is the strict one).
+        $input = SessionListInput::fromQuery($request->query->all());
+
+        // Count first: the number of pages is needed to clamp a page that is too far (?page=999) to the last one.
+        $meta = $input->meta($sessions->countMatching($input->toQuery(1)));
 
         return $this->render('session/index.html.twig', [
-            'sessions' => $sessions->search(new SessionListQuery(limit: 50, stale: $onlyStale ? true : null)),
-            'onlyStale' => $onlyStale,
+            // One query for the page (the station is fetch-joined, no N+1); none when there is nothing to show.
+            'sessions' => $meta->total > 0 ? $sessions->search($input->toQuery($meta->page)) : [],
+            'meta' => $meta,
+            'filters' => $input->filters(),
+            'onlyStale' => $input->onlyStale,
         ]);
     }
 

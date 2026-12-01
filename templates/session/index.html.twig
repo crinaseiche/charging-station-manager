@@ -39,5 +39,8 @@
                 {% endfor %}
             </tbody>
         </table>
+
+        {# Every link keeps the "flagged for review" filter; only the page changes. #}
+        {% include '_pager.html.twig' with {meta: meta, route: 'app_session_index', filters: filters} only %}
     {% endif %}
 {% endblock %}
