@@ -1,6 +1,6 @@
 # Task 015 – QA infrastructure (independent browser QA agent)
 
-- **Status:** In review. Environment and browser agent verified (runs r1-r3); waiting for human review. Nothing committed.
+- **Status:** Done (PR #8 merged, `37651cc` on `main`)
 - **Branch / commit:** `feature/task-015-qa-infrastructure`
 - **Decisions:** no ADR (small, reversible). Rationale below.
 

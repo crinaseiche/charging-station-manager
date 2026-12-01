@@ -1,8 +1,10 @@
 # Task 013 – Pagination and filters for the web stations list
 
-- **Status:** In review (implemented 2026-12-01; `composer ci` and independent browser QA: see Verification)
+- **Status:** Done (PR #10 merged, `a871fa3` on `main`)
 - **Branch / commit:** `feature/task-013-station-list-pagination` (from `main` after Task 012). Learning guide: [pagination-and-search](../learning/pagination-and-search.md)
 - **Decisions:** none new (no ADR); reuses the pagination convention of [ADR-0008](../decisions/0008-rest-api-conventions.md)
+
+> **Update (2026-12-01):** the web page size is 5 since [Task 016](016-session-status-filter.md), which also added the status filter to the sessions list. The text and measurements below describe the state with 20 per page.
 
 ## Requirements
 Paginate `/stations` (20 per page) and add the `status` and `q` (search) filters beside `occupancy`. Every pager link and the filter form keep the active filters. The web UI is forgiving: an invalid value is ignored or clamped, never an error page. The API keeps its strict validation (422) and is not changed.

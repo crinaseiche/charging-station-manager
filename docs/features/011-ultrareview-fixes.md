@@ -1,6 +1,6 @@
 # Task 011 – Fixes from the independent cloud review (ultrareview)
 
-- **Status:** Done (pull request #6)
+- **Status:** Done (PR #6 merged, `63a7de9` on `main`)
 - **Branch / commit:** `feature/task-005-payments-security-scheduling`
 - **Decisions:** [ADR-0011](../decisions/0011-authentication-and-authorization.md) (logout), [ADR-0010](../decisions/0010-asynchronous-payments-with-messenger.md) (provider)
 

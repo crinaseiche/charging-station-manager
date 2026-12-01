@@ -83,7 +83,7 @@ Trade-offs of the covering index: it is bigger and slows writes a little (one ro
 |---|---|---|
 | Stale-session candidates (detector): `status='active' AND stale_flagged_at IS NULL AND started_at < ? ORDER BY started_at LIMIT 500` | `range` on `idx_charging_session_status_stale_started_at`, `Using index condition`, station by `eq_ref PRIMARY` | 2.8 ms |
 | "Does the station have an active session?" (start rule) | `ref` on `idx_charging_session_station_status`, `Using index` (covering) | 0.008 ms |
-| Session list, newest first, page 1 (with station, fetch join) | `index` scan backward on `idx_charging_session_started_at` (`LIMIT 20` stops early), station `eq_ref PRIMARY` | 0.15 ms |
+| Session list, newest first, page 1 (with station, fetch join; measured **before** the ids-first query of Task 014) | `index` scan backward on `idx_charging_session_started_at` (`LIMIT 20` stops early), station `eq_ref PRIMARY` | 0.15 ms |
 | Session list of one station | `ref` on `idx_charging_session_station_status` + `Using filesort` (about 500 rows per station) | 0.02 ms |
 | Payment of a session | `const` on the unique key `uniq_payment_session` | negligible |
 Possible improvement noted, not needed yet: `(station_id, started_at)` would remove the filesort of the per-station list.
@@ -98,9 +98,9 @@ Possible improvement noted, not needed yet: `(station_id, started_at)` would rem
 7. **Verify on realistic volume**: with 20 rows every plan looks fine; the problem above only appeared at 100,000.
 
 ## 7. N+1 and unnecessary queries (checked in this project)
-- Session list: `ChargingSessionRepository::search()` uses `join('s.station', 'st')->addSelect('st')` (fetch join): 2 queries (rows + count) regardless of page content; test compares query counts for 1 vs 6 sessions.
+- Session list: `ChargingSessionRepository::search()` and `countMatching()` run 3 queries (count, ids of the page, rows with their station through a fetch join; see [pagination-and-search.md](pagination-and-search.md), section 7) regardless of page content; the API test compares query counts for 1 vs 6 sessions, the web test for 2 vs 57.
 - Stale detector candidates: station is fetch-joined (found by review: the command printed station names, one lazy load per station).
-- Report: 1 aggregate query.
+- Report: 2 aggregate queries (rows and totals).
 - Payment/invoice on the session page: 2 small `const` lookups.
 - Writes: stopping a session = 1 transaction with `SELECT ... FOR UPDATE` (session), `UPDATE session`, `INSERT payment`, `INSERT messenger_messages`, `COMMIT`.
 - `COUNT(*)` for pagination meta is a second query by design (the list needs the total).
@@ -143,20 +143,22 @@ The same statement again with `IGNORE INDEX (idx_charging_session_status_stale_s
 | Access | `range`, covering index range scan | `range`, non-covering (each entry needs a table row lookup) |
 | Rows estimated | 9,154 | 49,862 |
 | Rows actually read from the index | 100 (stops at the `LIMIT`) | 1,976 (to find 100 matching rows) |
-| Sort step (filesort) | none | none (the `started_at` index is already in order) |
+| Sort step (filesort) | none | not recorded |
 | Time | 1.11 ms | 21.8 ms |
 
-About 19.6 times faster here (1.11 ms against 21.8 ms). Why: the composite index puts exactly the wanted rows next to each other in the wanted order, so MySQL reads 100 entries and stops. With only the `started_at` index it walks the oldest sessions in order and must open the table row of each one to check `status` and `stale_flagged_at`: it read 1,976 entries to find 100 active, unflagged ones (about 5 % of sessions are active).
+About 19.6 times faster in these two executions (1.11 ms against 21.8 ms).
+
+**Interpretation (not measured separately):** the composite index puts exactly the wanted rows next to each other in the wanted order, so MySQL reads 100 entries and stops. The `started_at` index does not contain `status` and `stale_flagged_at`, so MySQL has to open the table row to check them; it read 1,976 entries for 100 matches, which fits the seed (about 5 % of the sessions are active).
 
 ### What to read in the output, and the ideas behind it
 - **`EXPLAIN` vs `EXPLAIN ANALYZE`.** `EXPLAIN` shows the plan the optimizer *chose* and its *estimates*, without running the query. `EXPLAIN ANALYZE` (MySQL 8.0.18+) runs the query and adds *actual* rows, time and loops per step. Use `EXPLAIN` to see which index is picked, `EXPLAIN ANALYZE` to see whether the estimate was right and what it really cost. Do not use it on a statement you must not run.
-- **Estimated vs actual rows.** The estimate (9,154) comes from index statistics and is only a guess; the actual (100) is what happened. A large gap means the optimizer may pick a bad plan (see the report story in section 4). Here the estimate is the size of the matching range, the actual is smaller because `LIMIT 100` stops the scan early.
+- **Estimated vs actual rows.** The estimate (9,154) comes from index statistics and is only a guess; the actual (100) is what happened. A large gap means the optimizer may pick a bad plan (see the report story in section 4). Here the estimate describes the matching range and ignores the `LIMIT`; the actual number is smaller because `LIMIT 100` stops the scan early.
 - **Leftmost-prefix rule.** A composite B-tree index is sorted by its first column, then the second inside it, and so on. It can be used for conditions on the first column, the first two, and so on, but not for a condition on the second column alone.
 - **Equality before range.** Columns compared with `=` (here `status`, and `stale_flagged_at IS NULL`, which MySQL treats like an equality) go first; the range column (`started_at <`) goes last, because after a range the next index column is no longer sorted as one block. Our `started_at` is both the range and the sort column, which is why no sort is needed.
-- **Order of the equality columns.** For this query `(status, stale_flagged_at, ...)` and `(stale_flagged_at, status, ...)` would be equally fast. It matters for *other* queries: an index is reusable by a query that filters only on its leading column(s). Put first the column that more queries filter on alone: `status` is filtered by the reports and the stale detector, and the report story in section 4 shows the optimizer picking this index for a query that only filters on `status`.
+- **Order of the equality columns.** For this query `(status, stale_flagged_at, ...)` and `(stale_flagged_at, status, ...)` should do the same work: both put one continuous, sorted block in the index (reasoned, the second order was not measured). It matters for *other* queries: an index is reusable by a query that filters only on its leading column(s). Put first the column that more queries filter on alone: `status` is filtered by the reports and the stale detector. Section 4 shows the effect: the report query filters on `status`, `ended_at` and `currency`, and before the covering index existed MySQL used the leading `status` column of this index and checked the other two conditions on the rows.
 - **Order of conditions in `WHERE`.** Irrelevant: the optimizer reorders the conditions. Only the order of the *columns in the index* matters.
-- **Covering index.** All columns the query needs are in the index (`id` is the primary key, stored in every secondary index), so MySQL never reads the table (`Using index`). The simplified `SELECT id` is covering; the real repository query selects whole sessions and the station, so it is *not* covering and does one primary-key lookup per returned row (at most 100 per run), still without scanning or sorting.
-- **Index Condition Pushdown (ICP).** When some `WHERE` conditions use index columns that cannot form the range, MySQL checks them inside the storage engine on the index entry, before reading the table row (`Using index condition` in `EXPLAIN`). In our "ignored index" run it could not help, because `status` and `stale_flagged_at` are not in the `started_at` index. With the composite index all three conditions are answered by the index itself.
+- **Covering index.** All columns the query needs are in the index (`id` is the primary key, stored in every secondary index), so MySQL never reads the table (`Using index`). The simplified `SELECT id` is covering; the real repository query selects whole sessions and the station, so it is *not* covering: it also reads the table row and the station of every session it returns (at most `StaleSessionDetector::BATCH_SIZE`, 500 per run). Section 5 has the plan recorded for the real query (`range`, `Using index condition`, 2.8 ms, also a single measurement).
+- **Index Condition Pushdown (ICP).** When some `WHERE` conditions use index columns that cannot form the range, MySQL checks them inside the storage engine on the index entry, before reading the table row (`Using index condition` in `EXPLAIN`). The plan of the real query shows it (section 5). In this experiment it was not recorded: the `SELECT id` run is covering, so there is no table row to avoid, and the `started_at` index does not contain `status` and `stale_flagged_at`, so it cannot check them.
 - **Early termination with `LIMIT`.** With an index in the order of the `ORDER BY`, MySQL stops after the first 100 matches: 100 entries read instead of 1,976. Without a matching index it would have to find all matches and sort them before it could return the first 100.
 - **Avoiding filesort.** "Filesort" is MySQL's sort step (`Using filesort`, or `Sort:` in `EXPLAIN ANALYZE`), in memory or on disk. It disappears when the index already delivers the rows in `ORDER BY` order. Here the order is `started_at, id`: inside one `(status, stale_flagged_at)` prefix the entries are sorted by `started_at`, then by the primary key `id` that InnoDB appends to every secondary index.
 

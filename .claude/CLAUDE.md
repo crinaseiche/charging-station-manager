@@ -4,7 +4,8 @@
 ## Project Overview
 
 A backend-focused e-mobility management application for managing
-charging stations, operators, charging sessions and external integrations.
+charging stations, charging sessions, payments and invoices.
+Operators as entities and external integrations are planned, not built.
 
 The project simulates a production-oriented enterprise application.
 All business data must be synthetic.

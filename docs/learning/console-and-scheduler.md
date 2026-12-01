@@ -11,6 +11,9 @@ Our commands (`src/Command/`):
 | `app:sessions:flag-stale [--hours=N] [--dry-run]` | flags sessions active longer than N hours (default 12) for operator review |
 | `app:tokens:purge-expired` | deletes expired API tokens |
 | `app:dev-users:create` | creates synthetic dev users (dev/test only) |
+| `app:sessions:backfill-energy` | fills `energy_wh` of old completed sessions in batches |
+| `app:report:explain` | shows the MySQL plan of the report queries (read-only) |
+| `app:perf:seed` | synthetic data for EXPLAIN experiments (test environment only) |
 
 Good command design (what we followed):
 - **Thin command, logic in a service** (`StaleSessionDetector`): the same code runs from the command, the scheduler and tests.
@@ -38,15 +41,15 @@ Cron's problem: it lives outside the application, ignores your environment, and 
 Inspect and run:
 ```bash
 docker compose --env-file .env.docker exec php php bin/console debug:scheduler      # jobs and next run times
-docker compose --env-file .env.docker logs -f worker                                # triggers show up as received/handled messages
+docker compose --env-file .env.docker logs -f scheduler                             # triggers show up as received/handled messages
 docker compose --env-file .env.docker exec php php bin/console messenger:consume scheduler_default --limit=1 -vv   # run one tick in the foreground
 ```
 
 ## 3. Workers and the scheduler together (operations)
-- One service, `worker`, runs `messenger:consume async scheduler_default` ([compose.yaml](../../compose.yaml)). Payments and the recurring jobs share it.
-- It exits after an hour or 128 MB on purpose; Docker restarts it (`restart: unless-stopped`). Code changes need `docker compose --env-file .env.docker restart worker`.
-- Stopping it: `docker compose --env-file .env.docker stop worker`. Queued payments wait in MySQL; scheduled jobs are not lost: the stateful schedule runs the last missed one when the worker is back.
-- Several workers: payment handling is safe in parallel (row locks, unique keys); every worker would run every scheduled job. The jobs are idempotent, but for heavier jobs use `symfony/lock` or a dedicated scheduler worker.
+- Two services ([compose.yaml](../../compose.yaml)): `worker` runs `messenger:consume async` (payments), `scheduler` runs `messenger:consume scheduler_default` (recurring jobs). They are separate so that a slow or failing job cannot hold up payments.
+- Both exit after an hour or 128 MB on purpose; Docker restarts them (`restart: unless-stopped`). Code changes need `docker compose --env-file .env.docker restart worker scheduler`.
+- Stopping the `worker`: queued payments wait in MySQL. Stopping the `scheduler`: the schedule is stateful, so the last missed run of each job happens when it is back.
+- Several workers are safe for payments (row locks, unique keys). Keep exactly **one** scheduler: every instance would run every job. The jobs are idempotent, so this would be wasteful, not harmful; for heavier jobs add `symfony/lock`.
 - Monitoring ideas: alert on `messenger:stats` growth, on the failure transport, and on "no `FlagStaleSessions` handled for 30 minutes" in the logs.
 
 ## 4. What the job does and why it flags instead of completing
@@ -57,7 +60,7 @@ A session that is still `active` after 12 hours is probably a forgotten stop. Th
 - Jobs that are not idempotent (a replayed or overlapping run duplicates work).
 - Using the wall clock inside the logic without a way to test it (we pass the threshold, use `ClockInterface`, and tests create old sessions with explicit start times).
 - Unbounded work per run (we cap at 500).
-- Forgetting that the scheduler only runs while a worker consumes `scheduler_default`.
+- Forgetting that the scheduler only runs while a process consumes `scheduler_default` (our `scheduler` service).
 - Several scheduler consumers without a lock.
 
 ## 6. Interview questions

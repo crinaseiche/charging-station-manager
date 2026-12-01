@@ -2,7 +2,7 @@
     "name": "crinaseiche/charging-station-manager",
     "type": "project",
     "license": "MIT",
-    "description": "E-mobility back office for managing charging stations, operators and charging sessions (Symfony 7.4, PHP 8.5, MySQL 8.4). Synthetic data only; learning project.",
+    "description": "E-mobility back office for managing charging stations, charging sessions, payments and invoices (Symfony 7.4, PHP 8.5, MySQL 8.4). Synthetic data only; learning project.",
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {

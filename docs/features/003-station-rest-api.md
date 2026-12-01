@@ -1,6 +1,6 @@
 # Task 003 – Charging Station REST API
 
-- **Status:** Implemented, verified locally and manually by the project owner; pull request awaiting review and merge.
+- **Status:** Done (verified locally and manually by the project owner; PR #4 merged, `4e49b4a` on `main`)
 - **Branch / commit:** `feature/task-003-station-rest-api`
 - **Decisions:** [ADR-0008](../decisions/0008-rest-api-conventions.md), building on [ADR-0003](../decisions/0003-charging-station-data-model.md) and [ADR-0007](../decisions/0007-web-ui-conventions-for-crud.md)
 

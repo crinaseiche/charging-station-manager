@@ -1,6 +1,6 @@
 # Task 006 – Authentication and Authorization
 
-- **Status:** Implemented and verified locally by the agent; part of the overnight pull request.
+- **Status:** Done (PR #6 merged, `63a7de9` on `main`)
 - **Branch / commit:** `feature/task-005-payments-security-scheduling`
 - **Decisions:** [ADR-0011](../decisions/0011-authentication-and-authorization.md)
 

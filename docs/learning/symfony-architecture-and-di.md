@@ -8,10 +8,10 @@ Laravel comparison: HttpKernel ≈ Laravel's HTTP kernel + middleware pipeline, 
 ## 2. Request lifecycle in our app (follow one request)
 `GET /api/v1/stations` with a token:
 1. `public/index.php` (Nginx → PHP-FPM) boots `src/Kernel.php` (`MicroKernelTrait`: loads `config/packages/*.yaml`, `config/routes/*.yaml`, `config/services.yaml`) and creates a `Request`.
-2. Event `kernel.request`: the **Security firewall** (`api`) authenticates the bearer token; the **router** matches the path to a route and puts `_controller` in the request.
-3. `access_control` check.
-4. **Controller resolution** and **argument resolvers**: `#[MapQueryString] StationListQuery $query` is built and validated; `ChargingStation $station` is loaded from `{id}` (route-model binding via `MapEntity`); `#[MapRequestPayload]` deserializes the JSON body and validates it.
-5. Event `kernel.controller_arguments`: `#[IsGranted]` runs here.
+2. Event `kernel.request`, in this order: the **router** (priority 32) matches the path to a route and puts `_controller` in the request, then the **Security firewall** (`api`, priority 8) authenticates the bearer token.
+3. `access_control` check, still inside the firewall.
+4. **Controller resolution** and **argument resolvers**: `ChargingStation $station` is loaded from `{id}` (route-model binding via `MapEntity`).
+5. Event `kernel.controller_arguments`, in this order: `#[IsGranted]` (priority 20), then `#[MapQueryString]` / `#[MapRequestPayload]` (priority 0) build and validate the DTO. So a user without permission gets 403 before the body is looked at.
 6. The **controller** runs (`App\Controller\Api\V1\StationController::list`) and returns a `Response` (`$this->json(...)`).
 7. Events `kernel.response` / `kernel.finish_request`; the response is sent; `kernel.terminate`; services tagged `kernel.reset` are reset (important for long-running workers).
 8. Any exception becomes a `kernel.exception` event: Security first, then our `App\EventListener\ApiExceptionListener` (problem+json for `/api/*`), else Symfony's error pages (`templates/bundles/TwigBundle/Exception/error404.html.twig`, `error403.html.twig`).

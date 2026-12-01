@@ -1,6 +1,6 @@
 # Task 005 – Asynchronous Payments and Invoices
 
-- **Status:** Implemented and verified locally by the agent; part of the overnight pull request.
+- **Status:** Done (PR #6 merged, `63a7de9` on `main`)
 - **Branch / commit:** `feature/task-005-payments-security-scheduling`
 - **Decisions:** [ADR-0010](../decisions/0010-asynchronous-payments-with-messenger.md), builds on [ADR-0009](../decisions/0009-charging-sessions.md)
 

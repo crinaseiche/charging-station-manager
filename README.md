@@ -1,7 +1,7 @@
 # Charging Station Manager
 
-Backend application for managing charging stations, operators, charging sessions and
-external integrations. All data is synthetic.
+Backend application for managing charging stations, charging sessions, payments and invoices
+(learning project; the payment provider is simulated). All data is synthetic.
 
 **Stack:** PHP 8.5 (PHP-FPM) · Symfony 7.4 LTS (webapp) · MySQL 8.4 LTS · Nginx 1.30 · Docker Compose
 
@@ -22,11 +22,13 @@ external integrations. All data is synthetic.
 | `nginx` | `nginx:1.30-alpine` | `http://localhost:8080` (bound to 127.0.0.1) |
 | `php`   | built from `docker/php/Dockerfile` (`php:8.5-fpm` + Composer) | none (FastCGI on port 9000, internal) |
 | `db`    | `mysql:8.4` | `127.0.0.1:3307` (bound to 127.0.0.1) |
+| `worker` | same Dockerfile as `php`, runs `messenger:consume async` | none |
+| `scheduler` | same Dockerfile as `php`, runs `messenger:consume scheduler_default` | none |
 
 All services share the `app-network` Docker network and reach each other by service name (`php`, `db`).
 Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
 Database files live in the named volume `db_data`, which survives container recreation.
-Each service has a health check, and startup order is enforced: `db` → `php` → `nginx`.
+All services except `scheduler` have a health check, and startup order is enforced: `db` → `php` → `nginx`; `worker` and `scheduler` wait for `db`.
 
 ## Configuration
 
@@ -64,8 +66,8 @@ docker compose --env-file .env.docker up -d --wait
 `HOST_UID`/`HOST_GID` make the `php` container run as your WSL user, so files it creates
 (`vendor/`, `var/`, generated code) are owned by you and editable without `sudo`.
 
-Open <http://localhost:8080> in your Windows browser. Until routes exist, Symfony answers
-**HTTP 404** with its "Welcome to Symfony!" page. That is expected.
+Run the migrations and create the development users ("Common commands" and "Sign in" below), then open
+<http://localhost:8080> in your Windows browser: it redirects to the sign-in page.
 
 ## Start, stop, status
 
@@ -252,7 +254,7 @@ docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa n
 The same checks run in GitHub Actions (pull requests to `main`, pushes to `main`) and locally in Docker, through Composer scripts:
 
 ```bash
-docker compose --env-file .env.docker exec php composer ci   # everything, in order (about 10 seconds)
+docker compose --env-file .env.docker exec php composer ci   # everything, in order (PHPUnit alone takes about 30 seconds)
 ```
 
 Single checks (`docker compose --env-file .env.docker exec php composer <script>`):
@@ -267,7 +269,7 @@ Single checks (`docker compose --env-file .env.docker exec php composer <script>
 | `db:migrate-check` | drops and recreates the **test** database, runs migrations, validates the schema |
 | `test` | PHPUnit |
 
-These need the test database setup from the section below. `db:migrate-check` only ever drops the test database: a guard script aborts unless the resolved database name ends with `_test`.
+These need the test database setup from the section "Test database" above. `db:migrate-check` only ever drops the test database: a guard script aborts unless the resolved database name ends with `_test`.
 
 ## Documentation
 

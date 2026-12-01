@@ -127,8 +127,8 @@ class ChargingSessionRepository extends ServiceEntityRepository
     }
 
     /**
-     * One page of sessions, newest first (the id breaks ties). The station is loaded in the same query as the
-     * sessions (fetch join), so showing the station of every row does not cost one extra query per row (N+1).
+     * One page of sessions, newest first (the id breaks ties). The second step loads the sessions together with their
+     * station (fetch join), so showing the station of every row does not cost one extra query per row (N+1).
      *
      * Two steps on purpose ("ids first"): step 1 asks only for the ids of the page, which MySQL answers from the
      * covering index on started_at (or the stale index) without touching the table; step 2 loads those few rows by

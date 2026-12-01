@@ -24,6 +24,9 @@ External applications need a versioned JSON API for stations, next to the web UI
 - `/api/doc` is public until the authentication task decides otherwise.
 - Adds two runtime dependencies (`nelmio/api-doc-bundle`, `zircote/swagger-php`).
 
+## Update (2026-12-01, implementation evolved)
+- `/api/doc` and the API need authentication now ([ADR-0011](0011-authentication-and-authorization.md)).
+
 ## Alternatives considered
 - Hand-written `openapi.yaml`: no dependency, but it can drift from the code.
 - Deserializing straight into the entity: less code, but couples the contract to the entity and hits setter `TypeError`s on `null`.

@@ -19,6 +19,11 @@ A session whose stop was never sent keeps a station "busy" and the customer is n
 - Flagging does not notify anyone yet; a next step is an event/e-mail to operators (async).
 - A flagged session that is stopped stays flagged (history).
 
+## Update (2026-12-01, implementation evolved)
+- The scheduler is a separate Compose service (`messenger:consume scheduler_default`); `worker` consumes only `async`. So the alternative rejected below was adopted: a slow job cannot hold up payments. Exactly one scheduler instance.
+- `ChargingSession::complete()` clears the flag; the history is only in the log.
+- The index is `(status, stale_flagged_at, started_at)` (migration `Version20261130000310`).
+
 ## Alternatives considered
 - Auto-stop with the last known meter value: invents data and billing.
 - Cron on the host or in the container: works, but is outside the application, harder to test and to reason about with workers.
