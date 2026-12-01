@@ -31,7 +31,9 @@ class ChargingSessionRepository extends ServiceEntityRepository
 
     /**
      * Active sessions that started before the given moment and are not flagged yet, oldest first.
-     * Uses the (status, started_at) index; the limit keeps one run small (the next run continues).
+     * Served by the (status, stale_flagged_at, started_at) index (idx_charging_session_status_stale_started_at): the two
+     * equality conditions come first, then the range and sort column, so no sort step is needed and the limit stops the
+     * scan early; the limit keeps one run small (the next run continues).
      *
      * @return list<ChargingSession>
      */

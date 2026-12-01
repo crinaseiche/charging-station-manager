@@ -122,3 +122,43 @@ Possible improvement noted, not needed yet: `(station_id, started_at)` would rem
 - **LEFT JOIN vs INNER JOIN?** LEFT keeps unmatched left rows.
 - **What is N+1 and how do you detect/prevent it?** One query per row of a list; fetch joins, batch loading, tests counting queries, profiler.
 - **How would you scale reports further?** Summary tables, read replica, caching, pre-aggregation in a scheduled job.
+
+## 10. Experiment: the stale-candidates query with and without its index
+A manual check, done by hand in the MySQL client on the **test** database seeded with `app:perf:seed --env=test` (about 100,000 sessions, about 5 % active). **These are single executions on synthetic data with simplified SQL (`SELECT id`, no station join, no Doctrine). They show the shape of the difference; they are not a benchmark of `ChargingSessionRepository::findStaleCandidates()`, which selects whole entities and fetch-joins the station.**
+
+```sql
+EXPLAIN ANALYZE
+SELECT id FROM charging_session
+WHERE status = 'active'
+  AND started_at < NOW() - INTERVAL 24 HOUR
+  AND stale_flagged_at IS NULL
+ORDER BY started_at ASC, id ASC
+LIMIT 100;
+```
+The same statement again with `IGNORE INDEX (idx_charging_session_status_stale_started_at)` after the table name (`FROM charging_session IGNORE INDEX (...)`), so the optimizer must pick another index.
+
+| | With `idx_charging_session_status_stale_started_at` `(status, stale_flagged_at, started_at)` | With that index ignored |
+|---|---|---|
+| Index chosen | the composite index | `idx_charging_session_started_at` `(started_at)` |
+| Access | `range`, covering index range scan | `range`, non-covering (each entry needs a table row lookup) |
+| Rows estimated | 9,154 | 49,862 |
+| Rows actually read from the index | 100 (stops at the `LIMIT`) | 1,976 (to find 100 matching rows) |
+| Sort step (filesort) | none | none (the `started_at` index is already in order) |
+| Time | 1.11 ms | 21.8 ms |
+
+About 19.6 times faster here (1.11 ms against 21.8 ms). Why: the composite index puts exactly the wanted rows next to each other in the wanted order, so MySQL reads 100 entries and stops. With only the `started_at` index it walks the oldest sessions in order and must open the table row of each one to check `status` and `stale_flagged_at`: it read 1,976 entries to find 100 active, unflagged ones (about 5 % of sessions are active).
+
+### What to read in the output, and the ideas behind it
+- **`EXPLAIN` vs `EXPLAIN ANALYZE`.** `EXPLAIN` shows the plan the optimizer *chose* and its *estimates*, without running the query. `EXPLAIN ANALYZE` (MySQL 8.0.18+) runs the query and adds *actual* rows, time and loops per step. Use `EXPLAIN` to see which index is picked, `EXPLAIN ANALYZE` to see whether the estimate was right and what it really cost. Do not use it on a statement you must not run.
+- **Estimated vs actual rows.** The estimate (9,154) comes from index statistics and is only a guess; the actual (100) is what happened. A large gap means the optimizer may pick a bad plan (see the report story in section 4). Here the estimate is the size of the matching range, the actual is smaller because `LIMIT 100` stops the scan early.
+- **Leftmost-prefix rule.** A composite B-tree index is sorted by its first column, then the second inside it, and so on. It can be used for conditions on the first column, the first two, and so on, but not for a condition on the second column alone.
+- **Equality before range.** Columns compared with `=` (here `status`, and `stale_flagged_at IS NULL`, which MySQL treats like an equality) go first; the range column (`started_at <`) goes last, because after a range the next index column is no longer sorted as one block. Our `started_at` is both the range and the sort column, which is why no sort is needed.
+- **Order of the equality columns.** For this query `(status, stale_flagged_at, ...)` and `(stale_flagged_at, status, ...)` would be equally fast. It matters for *other* queries: an index is reusable by a query that filters only on its leading column(s). Put first the column that more queries filter on alone: `status` is filtered by the reports and the stale detector, and the report story in section 4 shows the optimizer picking this index for a query that only filters on `status`.
+- **Order of conditions in `WHERE`.** Irrelevant: the optimizer reorders the conditions. Only the order of the *columns in the index* matters.
+- **Covering index.** All columns the query needs are in the index (`id` is the primary key, stored in every secondary index), so MySQL never reads the table (`Using index`). The simplified `SELECT id` is covering; the real repository query selects whole sessions and the station, so it is *not* covering and does one primary-key lookup per returned row (at most 100 per run), still without scanning or sorting.
+- **Index Condition Pushdown (ICP).** When some `WHERE` conditions use index columns that cannot form the range, MySQL checks them inside the storage engine on the index entry, before reading the table row (`Using index condition` in `EXPLAIN`). In our "ignored index" run it could not help, because `status` and `stale_flagged_at` are not in the `started_at` index. With the composite index all three conditions are answered by the index itself.
+- **Early termination with `LIMIT`.** With an index in the order of the `ORDER BY`, MySQL stops after the first 100 matches: 100 entries read instead of 1,976. Without a matching index it would have to find all matches and sort them before it could return the first 100.
+- **Avoiding filesort.** "Filesort" is MySQL's sort step (`Using filesort`, or `Sort:` in `EXPLAIN ANALYZE`), in memory or on disk. It disappears when the index already delivers the rows in `ORDER BY` order. Here the order is `started_at, id`: inside one `(status, stale_flagged_at)` prefix the entries are sorted by `started_at`, then by the primary key `id` that InnoDB appends to every secondary index.
+
+### How to repeat it
+`app:perf:seed --env=test` (it refuses other environments; the test suite wipes the data, so seed again after `composer ci`), open the client on `charging_station_manager_test`, run the statement above with `EXPLAIN` and with `EXPLAIN ANALYZE`, then with `IGNORE INDEX`. Compare `key`, `rows` and the time. Single runs vary; repeat a few times and compare the order of magnitude.
