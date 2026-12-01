@@ -17,7 +17,7 @@ use App\Enum\StationStatus;
  */
 final readonly class StationListInput
 {
-    public const PER_PAGE = 20;
+    public const PER_PAGE = 5;
     public const MAX_SEARCH_LENGTH = 150;
 
     private function __construct(

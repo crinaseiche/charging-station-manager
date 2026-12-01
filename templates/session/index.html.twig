@@ -5,15 +5,36 @@
 {% block body %}
     <div class="page-header">
         <h1>Charging sessions</h1>
+        {# The review link toggles only its own filter; the status stays. #}
         {% if onlyStale %}
-            <a href="{{ path('app_session_index') }}">Show all sessions</a>
+            <a href="{{ path('app_session_index', filters|filter((v, k) => k != 'stale')) }}">Show all sessions</a>
         {% else %}
-            <a href="{{ path('app_session_index', {stale: 1}) }}">Only sessions flagged for review</a>
+            <a href="{{ path('app_session_index', filters|merge({stale: 1})) }}">Only sessions flagged for review</a>
         {% endif %}
     </div>
 
+    {# Submitting the form sends no "page", so a new filter always starts on page 1. #}
+    <form class="filters" method="get" action="{{ path('app_session_index') }}">
+        <label for="status">Status</label>
+        <select id="status" name="status">
+            <option value="">All</option>
+            {% for option in statuses %}
+                <option value="{{ option.value }}"{{ input.status is same as(option) ? ' selected' : '' }}>{{ option.name }}</option>
+            {% endfor %}
+        </select>
+        {% if onlyStale %}<input type="hidden" name="stale" value="1">{% endif %}
+        <button type="submit" class="button">Filter</button>
+        {% if filters %}<a href="{{ path('app_session_index') }}">Clear</a>{% endif %}
+    </form>
+
     {% if sessions is empty %}
-        <p class="empty">{% if onlyStale %}No sessions are flagged for review.{% else %}No charging sessions yet. Start one from a station page.{% endif %}</p>
+        {% if input.status is not null %}
+            <p class="empty">No sessions match these filters. <a href="{{ path('app_session_index') }}">Clear the filters.</a></p>
+        {% elseif onlyStale %}
+            <p class="empty">No sessions are flagged for review.</p>
+        {% else %}
+            <p class="empty">No charging sessions yet. Start one from a station page.</p>
+        {% endif %}
     {% else %}
         <table>
             <thead>

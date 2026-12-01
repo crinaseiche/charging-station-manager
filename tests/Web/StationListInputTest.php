@@ -15,6 +15,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class StationListInputTest extends TestCase
 {
+    private const PER_PAGE = StationListInput::PER_PAGE;
+    private const THREE_PAGES = 2 * self::PER_PAGE + 5;
+
     /**
      * @return iterable<string, array{mixed, int}>
      */
@@ -109,7 +112,7 @@ final class StationListInputTest extends TestCase
         self::assertSame(1, $input->requestedPage);
         self::assertSame([], $input->filters());
         // The page size is fixed: ?limit= has no effect on the web list.
-        self::assertSame(20, $input->toQuery(1)->limit);
+        self::assertSame(self::PER_PAGE, $input->toQuery(1)->limit);
         self::assertSame('name', $input->toQuery(1)->sort);
     }
 
@@ -127,8 +130,8 @@ final class StationListInputTest extends TestCase
         $query = StationListInput::fromQuery(['status' => 'active', 'occupancy' => 'charging', 'q' => 'x'])->toQuery(3);
 
         self::assertSame(3, $query->page);
-        self::assertSame(20, $query->limit);
-        self::assertSame(40, $query->offset());
+        self::assertSame(self::PER_PAGE, $query->limit);
+        self::assertSame(2 * self::PER_PAGE, $query->offset());
         self::assertSame(StationStatus::Active, $query->status);
         self::assertSame(StationOccupancy::Charging, $query->occupancy);
         self::assertSame('x', $query->q);
@@ -144,13 +147,13 @@ final class StationListInputTest extends TestCase
         yield 'empty result, far page' => ['500', 0, 1, 0, 0];
         yield 'empty result, huge page' => [str_repeat('9', 30), 0, 1, 0, 0];
         yield 'one station' => ['1', 1, 1, 1, 1];
-        yield 'exactly one full page' => ['1', 20, 1, 1, 20];
-        yield 'one more than a page' => ['2', 21, 2, 2, 21];
-        yield 'last page' => ['3', 45, 3, 3, 45];
-        yield 'too far is the last page' => ['999', 45, 3, 3, 45];
-        yield 'overflow is the last page' => ['9223372036854775808', 45, 3, 3, 45];
-        yield 'zero is the first page' => ['0', 45, 1, 3, 45];
-        yield 'garbage is the first page' => ['abc', 45, 1, 3, 45];
+        yield 'exactly one full page' => ['1', self::PER_PAGE, 1, 1, self::PER_PAGE];
+        yield 'one more than a page' => ['2', self::PER_PAGE + 1, 2, 2, self::PER_PAGE + 1];
+        yield 'last page' => ['3', self::THREE_PAGES, 3, 3, self::THREE_PAGES];
+        yield 'too far is the last page' => ['999', self::THREE_PAGES, 3, 3, self::THREE_PAGES];
+        yield 'overflow is the last page' => ['9223372036854775808', self::THREE_PAGES, 3, 3, self::THREE_PAGES];
+        yield 'zero is the first page' => ['0', self::THREE_PAGES, 1, 3, self::THREE_PAGES];
+        yield 'garbage is the first page' => ['abc', self::THREE_PAGES, 1, 3, self::THREE_PAGES];
     }
 
     #[DataProvider('metas')]
@@ -159,7 +162,7 @@ final class StationListInputTest extends TestCase
         $meta = StationListInput::fromQuery(['page' => $requested])->meta($total);
 
         self::assertSame($page, $meta->page);
-        self::assertSame(20, $meta->limit);
+        self::assertSame(self::PER_PAGE, $meta->limit);
         self::assertSame($expectedTotal, $meta->total);
         self::assertSame($pages, $meta->pages);
         // The invariant behind every case: the page is never 0 and never beyond the last page (unless there is none).

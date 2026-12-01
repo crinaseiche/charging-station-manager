@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\ChargingSession;
+use App\Enum\SessionStatus;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\InvoiceRepository;
 use App\Repository\PaymentRepository;
@@ -39,6 +40,8 @@ final class SessionController extends AbstractController
             'meta' => $meta,
             'filters' => $input->filters(),
             'onlyStale' => $input->onlyStale,
+            'input' => $input,
+            'statuses' => SessionStatus::cases(),
         ]);
     }
 

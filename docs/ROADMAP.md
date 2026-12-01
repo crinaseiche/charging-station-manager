@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-11-30.
+Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-01.
 
 ## Tasks
 | Task | Title | Status | Evidence | Doc |
@@ -21,14 +21,15 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 011 | Fixes from the independent cloud review | Done | PR #6 merged, `63a7de9` on `main`; `composer ci` 311 tests | [011](features/011-ultrareview-fixes.md) |
 | 012 | Station occupancy: availability, active session, filter | Done | PR #9 merged, `992caf8` on `main`; independent browser QA 13/13 | [012](features/012-station-occupancy.md) |
 | 013 | Pagination and filters for the web stations list | Done | PR #10 merged, `a871fa3` on `main`; independent browser QA 15/15, no index needed (EXPLAIN) | [013](features/013-station-list-pagination.md) |
-| 014 | Pagination for the web sessions list | In review: `composer ci` green (549 tests), EXPLAIN-driven "ids first" query, independent browser QA 18/18 | branch `feature/task-014-session-list-pagination` | [014](features/014-session-list-pagination.md) |
+| 014 | Pagination for the web sessions list | Done | PR #11 merged, `4c1f5ae` on `main`; independent browser QA 18/18, EXPLAIN-driven "ids first" query | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
+| 016 | Status filter on the sessions list; web page size 5 | Done | squash-merged to `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
 
 ## Current state and next step
-- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 474 tests (549 with Task 014). The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
+- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 563 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: Task 014 is the last planned task; feature freeze until the interview. Candidates after that: switch the report to `energy_wh` (compatibility roadmap step), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: no planned task; feature freeze until the interview. Candidates after that: switch the report to `energy_wh` (compatibility roadmap step), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").
