@@ -6,26 +6,34 @@ namespace App\Web;
 
 use App\Api\PageMeta;
 use App\Api\SessionListQuery;
+use App\Enum\SessionStatus;
 
 /**
  * The query string of the web sessions list, read FORGIVINGLY ({@see ForgivingQuery}; the REST API validates and
- * answers 422, {@see SessionListQuery}). The list is always newest first; the only filter is "flagged for review".
+ * answers 422, {@see SessionListQuery}). The list is always newest first; the filters are the status and "flagged for review".
  */
 final readonly class SessionListInput
 {
-    public const PER_PAGE = 20;
+    public const PER_PAGE = 5;
 
     private function __construct(
         /** 1 or more; may be larger than the last page, the controller clamps it once the total is known. */
         public int $requestedPage,
         public bool $onlyStale,
+        public ?SessionStatus $status = null,
     ) {
     }
 
     /** @param array<array-key, mixed> $query the raw query string as an array (Request::query->all()) */
     public static function fromQuery(array $query): self
     {
-        return new self(ForgivingQuery::page($query['page'] ?? null), ForgivingQuery::flag($query['stale'] ?? null));
+        $status = ForgivingQuery::text($query['status'] ?? null);
+
+        return new self(
+            ForgivingQuery::page($query['page'] ?? null),
+            ForgivingQuery::flag($query['stale'] ?? null),
+            null === $status ? null : SessionStatus::tryFrom($status),
+        );
     }
 
     public function meta(int $total): PageMeta
@@ -36,7 +44,7 @@ final readonly class SessionListInput
     /** The query for one page; the same object the REST API uses, so the filter is never implemented twice. */
     public function toQuery(int $page): SessionListQuery
     {
-        return new SessionListQuery(page: $page, limit: self::PER_PAGE, stale: $this->onlyStale ? true : null);
+        return new SessionListQuery(page: $page, limit: self::PER_PAGE, status: $this->status, stale: $this->onlyStale ? true : null);
     }
 
     /**
@@ -46,6 +54,9 @@ final readonly class SessionListInput
      */
     public function filters(): array
     {
-        return $this->onlyStale ? ['stale' => '1'] : [];
+        return array_filter([
+            'status' => $this->status?->value,
+            'stale' => $this->onlyStale ? '1' : null,
+        ], static fn (?string $value): bool => null !== $value);
     }
 }

@@ -9,6 +9,7 @@ use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
+use App\Web\SessionListInput;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -22,6 +23,12 @@ final class SessionListPaginationWebTest extends WebTestCase
 {
     use Authentication;
     use CleansDatabase;
+
+    /** The page size under test: nothing below hard-codes it, so changing the constant does not break the tests. */
+    private const PER_PAGE = SessionListInput::PER_PAGE;
+
+    /** Two full pages and five sessions: always exactly three pages, the last one with five rows. */
+    private const THREE_PAGES = 2 * self::PER_PAGE + 5;
 
     private KernelBrowser $client;
 
@@ -104,30 +111,32 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testTheListIsPagedByTwentyNewestFirst(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $sessions = $this->createSessions($this->createStation(), 45);
+        $total = self::THREE_PAGES;
+        $sessions = $this->createSessions($this->createStation(), $total);
 
         $this->get();
         self::assertResponseIsSuccessful();
         $first = $this->ids();
-        self::assertCount(20, $first);
-        self::assertSame((string) $sessions[44]->getId(), $first[0], 'the newest session comes first');
-        self::assertSame((string) $sessions[25]->getId(), $first[19]);
-        self::assertSame(['page' => 1, 'pages' => 3, 'total' => 45, 'first' => 1, 'last' => 20], $this->pager());
+        self::assertCount(self::PER_PAGE, $first);
+        self::assertSame((string) $sessions[$total - 1]->getId(), $first[0], 'the newest session comes first');
+        self::assertSame((string) $sessions[$total - self::PER_PAGE]->getId(), $first[self::PER_PAGE - 1]);
+        self::assertSame(['page' => 1, 'pages' => 3, 'total' => $total, 'first' => 1, 'last' => self::PER_PAGE], $this->pager());
 
         $this->get('page=3');
         self::assertSame(array_map(static fn (ChargingSession $s): string => (string) $s->getId(), array_reverse(\array_slice($sessions, 0, 5))), $this->ids());
-        self::assertSame(['page' => 3, 'pages' => 3, 'total' => 45, 'first' => 41, 'last' => 45], $this->pager());
+        self::assertSame(['page' => 3, 'pages' => 3, 'total' => $total, 'first' => 2 * self::PER_PAGE + 1, 'last' => $total], $this->pager());
     }
 
     public function testOlderSessionsAreReachableNotOnlyTheNewestFifty(): void
     {
         // Before Task 014 the list stopped at 50 rows and the older ones could not be reached in the web UI.
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $sessions = $this->createSessions($this->createStation(), 55);
+        $total = self::THREE_PAGES;
+        $sessions = $this->createSessions($this->createStation(), $total);
 
         $this->get('page=3');
 
-        self::assertSame(['page' => 3, 'pages' => 3, 'total' => 55, 'first' => 41, 'last' => 55], $this->pager());
+        self::assertSame(['page' => 3, 'pages' => 3, 'total' => $total, 'first' => 2 * self::PER_PAGE + 1, 'last' => $total], $this->pager());
         self::assertContains((string) $sessions[0]->getId(), $this->ids(), 'the very oldest session is on the last page');
     }
 
@@ -135,7 +144,7 @@ final class SessionListPaginationWebTest extends WebTestCase
     {
         // Equal start times are the case where "ORDER BY started_at" alone is not enough: the id breaks the tie.
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createSessions($this->createStation(), 45, sameStart: true);
+        $this->createSessions($this->createStation(), self::THREE_PAGES, sameStart: true);
 
         $seen = [];
         foreach ([1, 2, 3] as $page) {
@@ -143,8 +152,8 @@ final class SessionListPaginationWebTest extends WebTestCase
             $seen = [...$seen, ...$this->ids()];
         }
 
-        self::assertCount(45, $seen);
-        self::assertCount(45, array_unique($seen), 'a session was shown on two pages');
+        self::assertCount(self::THREE_PAGES, $seen);
+        self::assertCount(self::THREE_PAGES, array_unique($seen), 'a session was shown on two pages');
         $sorted = $seen;
         rsort($sorted, \SORT_NUMERIC);
         self::assertSame($sorted, $seen, 'the id decides the order of equal start times, newest first');
@@ -153,7 +162,7 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testPreviousAndNextLinks(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createSessions($this->createStation(), 45);
+        $this->createSessions($this->createStation(), self::THREE_PAGES);
 
         $this->get();
         self::assertSelectorNotExists('.pager a[rel="prev"]');
@@ -184,18 +193,19 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testTheReviewFilterIsKeptInEveryPagerLinkAndCountsOnlyFlaggedSessions(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $sessions = $this->createSessions($this->createStation(), 45);
-        $this->flagAsStale(...\array_slice($sessions, 0, 30));
+        $sessions = $this->createSessions($this->createStation(), self::THREE_PAGES);
+        $flagged = self::PER_PAGE + 5; // two pages
+        $this->flagAsStale(...\array_slice($sessions, 0, $flagged));
 
         $this->get('stale=1');
-        self::assertSame(['page' => 1, 'pages' => 2, 'total' => 30, 'first' => 1, 'last' => 20], $this->pager());
+        self::assertSame(['page' => 1, 'pages' => 2, 'total' => $flagged, 'first' => 1, 'last' => self::PER_PAGE], $this->pager());
 
         $next = (string) $this->client->getCrawler()->filter('.pager a[rel="next"]')->attr('href');
         parse_str((string) parse_url($next, \PHP_URL_QUERY), $params);
         self::assertSame(['stale' => '1', 'page' => '2'], $params);
 
         $this->client->request('GET', $next);
-        self::assertSame(['page' => 2, 'pages' => 2, 'total' => 30, 'first' => 21, 'last' => 30], $this->pager());
+        self::assertSame(['page' => 2, 'pages' => 2, 'total' => $flagged, 'first' => self::PER_PAGE + 1, 'last' => $flagged], $this->pager());
         $prev = (string) $this->client->getCrawler()->filter('.pager a[rel="prev"]')->attr('href');
         parse_str((string) parse_url($prev, \PHP_URL_QUERY), $params);
         self::assertSame(['stale' => '1', 'page' => '1'], $params);
@@ -204,7 +214,7 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testWithoutTheFilterTheLinksCarryOnlyThePage(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createSessions($this->createStation(), 45);
+        $this->createSessions($this->createStation(), self::THREE_PAGES);
 
         $this->get();
 
@@ -223,6 +233,79 @@ final class SessionListPaginationWebTest extends WebTestCase
 
         $this->get();
         self::assertSelectorExists('a[href="/sessions?stale=1"]');
+    }
+
+    // ---- the status filter ----------------------------------------------------------------------
+
+    private function createActiveSessions(ChargingStation $station, int $count): void
+    {
+        for ($i = 1; $i <= $count; ++$i) {
+            $this->entityManager()->persist(new ChargingSession($station, 1000, 35, 'EUR', new \DateTimeImmutable(sprintf('2026-11-02 08:%02d:00', $i))));
+        }
+        $this->entityManager()->flush();
+    }
+
+    public function testTheStatusFilterShowsOnlyThatStatusAndIsKeptInThePagerLinks(): void
+    {
+        $this->loginAs($this->client, 'ROLE_VIEWER');
+        $station = $this->createStation();
+        $this->createSessions($station, self::PER_PAGE + 5);
+        $this->createActiveSessions($station, 3);
+
+        $this->get('status=active');
+        self::assertSame(['page' => null, 'pages' => null, 'total' => 3, 'first' => 1, 'last' => 3], $this->pager());
+        self::assertCount(3, $this->client->getCrawler()->filter('tbody .badge-active'));
+        self::assertSelectorNotExists('tbody .badge-completed');
+        self::assertSame('active', $this->client->getCrawler()->filter('#status option[selected]')->attr('value'));
+
+        $this->get('status=completed');
+        self::assertSame(['page' => 1, 'pages' => 2, 'total' => self::PER_PAGE + 5, 'first' => 1, 'last' => self::PER_PAGE], $this->pager());
+        self::assertSelectorNotExists('tbody .badge-active');
+        self::assertSame('/sessions?status=completed&page=2', $this->client->getCrawler()->filter('.pager a[rel="next"]')->attr('href'));
+    }
+
+    public function testTheStatusAndTheReviewFilterCombine(): void
+    {
+        $this->loginAs($this->client, 'ROLE_VIEWER');
+        $station = $this->createStation();
+        $completed = $this->createSessions($station, 4);
+        $this->createActiveSessions($station, 2);
+        $this->flagAsStale($completed[0], $completed[1]);
+        $this->entityManager()->getConnection()->executeStatement("UPDATE charging_session SET stale_flagged_at = NOW() WHERE status = 'active' LIMIT 1");
+
+        $this->get('status=completed&stale=1');
+        self::assertSame(2, $this->client->getCrawler()->filter('tbody tr')->count());
+        self::assertSelectorTextContains('.pager-summary', 'of 2');
+        self::assertSelectorExists('input[type="hidden"][name="stale"][value="1"]', 'the Filter button keeps the review filter');
+        self::assertSelectorExists('a:contains("Show all sessions")');
+
+        $link = (string) $this->client->getCrawler()->selectLink('Show all sessions')->attr('href');
+        self::assertSame('/sessions?status=completed', $link, 'toggling the review filter keeps the status');
+    }
+
+    public function testAStatusWithoutResultsShowsAMessageWithAClearLink(): void
+    {
+        $this->loginAs($this->client, 'ROLE_VIEWER');
+        $this->createSessions($this->createStation(), 3);
+
+        $this->get('status=active&page=4');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.empty', 'No sessions match these filters.');
+        self::assertSelectorNotExists('.pager');
+        self::assertSelectorExists('form.filters a:contains("Clear")');
+    }
+
+    public function testAnUnknownStatusIsIgnoredByThePage(): void
+    {
+        $this->loginAs($this->client, 'ROLE_VIEWER');
+        $this->createSessions($this->createStation(), 3);
+
+        foreach (['status=paused', 'status[]=active', 'status=%FF', 'status=ACTIVE', 'status='] as $query) {
+            $this->get($query);
+            self::assertResponseIsSuccessful($query);
+            self::assertCount(3, $this->client->getCrawler()->filter('tbody tr'), $query);
+        }
     }
 
     // ---- bad and extreme input ------------------------------------------------------------------
@@ -256,7 +339,7 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testAnOddPageNumberIsClampedNeverAnError(string $query, int $expectedPage): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createSessions($this->createStation(), 45);
+        $this->createSessions($this->createStation(), self::THREE_PAGES);
 
         $this->get($query);
 
@@ -276,7 +359,7 @@ final class SessionListPaginationWebTest extends WebTestCase
         yield 'stale empty' => ['stale='];
         yield 'stale null byte' => ['stale=%00'];
         yield 'stale invalid UTF-8' => ['stale=%FF'];
-        yield 'unknown parameters' => ['limit=5000&status=active&station_id=1&foo[]=bar'];
+        yield 'unknown parameters' => ['limit=5000&station_id=1&foo[]=bar'];
         yield 'everything at once' => ['stale[]=a&page=%FF&limit[]=1'];
     }
 
@@ -295,7 +378,7 @@ final class SessionListPaginationWebTest extends WebTestCase
     public function testAHugePageNumberDoesNotBecomeAHugeOffset(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createSessions($this->createStation(), 45);
+        $this->createSessions($this->createStation(), self::THREE_PAGES);
 
         $this->get('page='.str_repeat('9', 4000));
 
@@ -334,13 +417,13 @@ final class SessionListPaginationWebTest extends WebTestCase
 
     public function testEveryRoleSeesTheSamePagedList(): void
     {
-        $this->createSessions($this->createStation(), 25);
+        $this->createSessions($this->createStation(), self::PER_PAGE + 5);
 
         foreach (['ROLE_VIEWER', 'ROLE_OPERATOR', 'ROLE_ADMIN'] as $role) {
             $this->client->loginUser($this->createUser($role, strtolower($role).'@example.test'));
             $this->get('page=2');
             self::assertResponseIsSuccessful($role);
-            self::assertSame(['page' => 2, 'pages' => 2, 'total' => 25, 'first' => 21, 'last' => 25], $this->pager(), $role);
+            self::assertSame(['page' => 2, 'pages' => 2, 'total' => self::PER_PAGE + 5, 'first' => self::PER_PAGE + 1, 'last' => self::PER_PAGE + 5], $this->pager(), $role);
         }
     }
 

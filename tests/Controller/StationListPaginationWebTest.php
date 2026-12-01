@@ -9,6 +9,7 @@ use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
+use App\Web\StationListInput;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -22,6 +23,12 @@ final class StationListPaginationWebTest extends WebTestCase
 {
     use Authentication;
     use CleansDatabase;
+
+    /** The page size under test: nothing below hard-codes it. */
+    private const PER_PAGE = StationListInput::PER_PAGE;
+
+    /** Two full pages and five stations: always exactly three pages, the last one with five rows. */
+    private const THREE_PAGES = 2 * self::PER_PAGE + 5;
 
     private KernelBrowser $client;
 
@@ -95,27 +102,31 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testTheListIsPagedByTwentyAndOrderedByNameThenId(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get();
         self::assertResponseIsSuccessful();
         $first = $this->names();
-        self::assertCount(20, $first);
+        self::assertCount(self::PER_PAGE, $first);
         self::assertSame('Station 001', $first[0]);
-        self::assertSame('Station 020', $first[19]);
-        self::assertSame(['page' => 1, 'pages' => 3, 'total' => 45, 'first' => 1, 'last' => 20], $this->pager());
+        self::assertSame(sprintf('Station %03d', self::PER_PAGE), $first[self::PER_PAGE - 1]);
+        self::assertSame(['page' => 1, 'pages' => 3, 'total' => self::THREE_PAGES, 'first' => 1, 'last' => self::PER_PAGE], $this->pager());
 
         $this->get('page=3');
         $third = $this->names();
-        self::assertSame(['Station 041', 'Station 042', 'Station 043', 'Station 044', 'Station 045'], $third);
-        self::assertSame(['page' => 3, 'pages' => 3, 'total' => 45, 'first' => 41, 'last' => 45], $this->pager());
+        $expected = [];
+        for ($n = 2 * self::PER_PAGE + 1; $n <= self::THREE_PAGES; ++$n) {
+            $expected[] = sprintf('Station %03d', $n);
+        }
+        self::assertSame($expected, $third);
+        self::assertSame(['page' => 3, 'pages' => 3, 'total' => self::THREE_PAGES, 'first' => 2 * self::PER_PAGE + 1, 'last' => self::THREE_PAGES], $this->pager());
     }
 
     public function testEveryStationAppearsOnExactlyOnePageWhenNamesAreEqual(): void
     {
         // Equal names are the case where "ORDER BY name" alone is not enough: the id breaks the tie.
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        for ($i = 1; $i <= 45; ++$i) {
+        for ($i = 1; $i <= self::THREE_PAGES; ++$i) {
             $this->entityManager()->persist(new ChargingStation('Same name', sprintf('SN-TIE-%03d', $i), '1 Example Street', 22.5, StationStatus::Active));
         }
         $this->entityManager()->flush();
@@ -126,14 +137,14 @@ final class StationListPaginationWebTest extends WebTestCase
             $serials = [...$serials, ...$this->client->getCrawler()->filter('tbody tr td:nth-child(2)')->each(static fn (Crawler $td): string => trim($td->text()))];
         }
 
-        self::assertCount(45, $serials);
-        self::assertCount(45, array_unique($serials), 'a station was shown on two pages');
+        self::assertCount(self::THREE_PAGES, $serials);
+        self::assertCount(self::THREE_PAGES, array_unique($serials), 'a station was shown on two pages');
     }
 
     public function testPreviousAndNextLinksAndTheirStates(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get();
         self::assertSelectorNotExists('.pager a[rel="prev"]');
@@ -151,10 +162,10 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testASinglePageShowsTheSummaryButNoPageLinks(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(20);
+        $this->createStations(self::PER_PAGE);
 
         $this->get();
-        self::assertSame(['page' => null, 'pages' => null, 'total' => 20, 'first' => 1, 'last' => 20], $this->pager());
+        self::assertSame(['page' => null, 'pages' => null, 'total' => self::PER_PAGE, 'first' => 1, 'last' => self::PER_PAGE], $this->pager());
         self::assertSelectorNotExists('.pager a');
     }
 
@@ -192,7 +203,7 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testAnOddPageNumberIsClampedNeverAnError(string $query, int $expectedPage): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get($query);
 
@@ -205,7 +216,7 @@ final class StationListPaginationWebTest extends WebTestCase
     {
         // If the page were used as it is, OFFSET would be about 1.8e20 and the query would fail or scan for nothing.
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get('page='.str_repeat('9', 4000));
 
@@ -232,7 +243,7 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testFiltersWithoutAMatchShowAMessageAndNoPagerEvenOnAFarPage(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         foreach (['q=nothing-like-this', 'q=nothing-like-this&page=3', 'status=maintenance&page=2', 'occupancy=charging'] as $query) {
             $this->get($query);
@@ -340,11 +351,11 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testIgnoredFiltersShowTheFullListAndAreNotKeptInTheLinks(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get('status=bogus&q=%20%20&occupancy[]=x&limit=3');
 
-        self::assertCount(20, $this->names());
+        self::assertCount(self::PER_PAGE, $this->names());
         $next = $this->client->getCrawler()->filter('.pager a[rel="next"]')->attr('href');
         self::assertSame('/stations?page=2', $next);
     }
@@ -367,7 +378,7 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testPagerLinksKeepEveryActiveFilter(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45, StationStatus::Active, 'Central');
+        $this->createStations(self::THREE_PAGES, StationStatus::Active, 'Central');
         $this->createStations(3, StationStatus::Maintenance, 'Other');
 
         $this->get('status=active&occupancy=available&q=central&page=2');
@@ -382,30 +393,30 @@ final class StationListPaginationWebTest extends WebTestCase
 
         // Following the link really shows that page of the same filtered list.
         $this->client->request('GET', (string) $next);
-        self::assertSame(['page' => 3, 'pages' => 3, 'total' => 45, 'first' => 41, 'last' => 45], $this->pager());
+        self::assertSame(['page' => 3, 'pages' => 3, 'total' => self::THREE_PAGES, 'first' => 2 * self::PER_PAGE + 1, 'last' => self::THREE_PAGES], $this->pager());
     }
 
     public function testPagerLinksKeepASearchWithSpecialCharactersIntact(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        for ($i = 1; $i <= 25; ++$i) {
+        for ($i = 1; $i <= self::PER_PAGE + 5; ++$i) {
             $this->entityManager()->persist(new ChargingStation(sprintf('Café & Bar "%02d" ünï', $i), sprintf('SN-CAFE-%02d', $i), '1 Example Street', 22.5, StationStatus::Active));
         }
         $this->entityManager()->flush();
 
         $this->get('q='.rawurlencode('café & bar "'));
-        self::assertSame(25, $this->pager()['total']);
+        self::assertSame(self::PER_PAGE + 5, $this->pager()['total']);
 
         $next = (string) $this->client->getCrawler()->filter('.pager a[rel="next"]')->attr('href');
         $this->client->request('GET', $next);
         self::assertResponseIsSuccessful();
-        self::assertSame(['page' => 2, 'pages' => 2, 'total' => 25, 'first' => 21, 'last' => 25], $this->pager());
+        self::assertSame(['page' => 2, 'pages' => 2, 'total' => self::PER_PAGE + 5, 'first' => self::PER_PAGE + 1, 'last' => self::PER_PAGE + 5], $this->pager());
     }
 
     public function testTheFilterFormStartsOnPageOneAndKeepsTheSelections(): void
     {
         $this->loginAs($this->client, 'ROLE_VIEWER');
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         $this->get('status=active&occupancy=available&q=station&page=3');
 
@@ -431,24 +442,26 @@ final class StationListPaginationWebTest extends WebTestCase
     public function testDeleteAndHasSessionsAreCorrectOnALaterPage(): void
     {
         $this->loginAs($this->client, 'ROLE_ADMIN');
-        $stations = $this->createStations(45);
-        $this->startSession($stations[24]); // "Station 025": on page 2
+        $stations = $this->createStations(self::THREE_PAGES);
+        $this->startSession($stations[self::PER_PAGE]); // the first station of page 2
 
         $this->get('page=2');
 
         $rows = $this->client->getCrawler()->filter('tbody tr');
-        self::assertCount(20, $rows);
-        $withHistory = $rows->reduce(static fn (Crawler $row): bool => str_contains($row->text(), 'Station 025'));
+        self::assertCount(self::PER_PAGE, $rows);
+        $withName = sprintf('Station %03d', self::PER_PAGE + 1);
+        $otherName = sprintf('Station %03d', self::PER_PAGE + 2);
+        $withHistory = $rows->reduce(static fn (Crawler $row): bool => str_contains($row->text(), $withName));
         self::assertStringContainsString('Has sessions', $withHistory->text());
         self::assertStringNotContainsString('Delete', $withHistory->text());
-        $other = $rows->reduce(static fn (Crawler $row): bool => str_contains($row->text(), 'Station 026'));
+        $other = $rows->reduce(static fn (Crawler $row): bool => str_contains($row->text(), $otherName));
         self::assertStringContainsString('Delete', $other->text());
         self::assertStringContainsString('Charging', $withHistory->text());
     }
 
     public function testOperatorsAndViewersNeverSeeDeleteOnAnyPage(): void
     {
-        $this->createStations(45);
+        $this->createStations(self::THREE_PAGES);
 
         foreach (['ROLE_OPERATOR', 'ROLE_VIEWER'] as $role) {
             $this->client->loginUser($this->createUser($role, strtolower($role).'@example.test'));

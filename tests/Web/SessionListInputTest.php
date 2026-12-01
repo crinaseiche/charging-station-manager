@@ -13,6 +13,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class SessionListInputTest extends TestCase
 {
+    private const PER_PAGE = SessionListInput::PER_PAGE;
+    private const THREE_PAGES = 2 * self::PER_PAGE + 5;
+
     /**
      * @return iterable<string, array{mixed, int}>
      */
@@ -67,10 +70,10 @@ final class SessionListInputTest extends TestCase
 
     public function testTheQueryAndTheLinkFiltersFollowTheFlag(): void
     {
-        $off = SessionListInput::fromQuery(['page' => '2', 'limit' => '500', 'status' => 'active', 'x' => ['y']]);
+        $off = SessionListInput::fromQuery(['page' => '2', 'limit' => '500', 'x' => ['y']]);
         self::assertNull($off->toQuery(2)->stale);
-        self::assertSame(20, $off->toQuery(2)->limit, 'the page size is fixed');
-        self::assertSame(20, $off->toQuery(2)->offset());
+        self::assertSame(self::PER_PAGE, $off->toQuery(2)->limit, 'the page size is fixed');
+        self::assertSame(self::PER_PAGE, $off->toQuery(2)->offset());
         self::assertSame([], $off->filters());
 
         $on = SessionListInput::fromQuery(['stale' => 'true']);
@@ -78,12 +81,46 @@ final class SessionListInputTest extends TestCase
         self::assertSame(['stale' => '1'], $on->filters());
     }
 
+    /**
+     * @return iterable<string, array{mixed, string|null}>
+     */
+    public static function statuses(): iterable
+    {
+        yield 'active' => ['active', 'active'];
+        yield 'completed, padded' => [' completed ', 'completed'];
+        yield 'absent' => [null, null];
+        yield 'empty' => ['', null];
+        yield 'unknown' => ['paused', null];
+        yield 'wrong case' => ['Active', null];
+        yield 'array' => [['active'], null];
+        yield 'null byte' => ["active\x00", null];
+        yield 'invalid UTF-8' => ["\xFF", null];
+    }
+
+    #[DataProvider('statuses')]
+    public function testAnUnknownStatusIsIgnored(mixed $raw, ?string $expected): void
+    {
+        $input = SessionListInput::fromQuery(['status' => $raw]);
+
+        self::assertSame($expected, $input->status?->value);
+        self::assertSame($expected, $input->toQuery(1)->status?->value);
+        self::assertSame(null === $expected ? [] : ['status' => $expected], $input->filters());
+    }
+
+    public function testTheStatusAndTheReviewFilterCombine(): void
+    {
+        $input = SessionListInput::fromQuery(['status' => 'active', 'stale' => '1']);
+
+        self::assertSame(['status' => 'active', 'stale' => '1'], $input->filters());
+        self::assertTrue($input->toQuery(1)->stale);
+    }
+
     #[DataProvider('metas')]
     public function testThePaginationMetadataIsConsistentAndTheSameAsTheApi(string $requested, int $total, int $page, int $pages): void
     {
         $meta = SessionListInput::fromQuery(['page' => $requested])->meta($total);
 
-        self::assertSame([$page, 20, $total, $pages], [$meta->page, $meta->limit, $meta->total, $meta->pages]);
+        self::assertSame([$page, self::PER_PAGE, $total, $pages], [$meta->page, $meta->limit, $meta->total, $meta->pages]);
     }
 
     /**
@@ -94,10 +131,10 @@ final class SessionListInputTest extends TestCase
         yield 'empty result' => ['1', 0, 1, 0];
         yield 'empty result, far page' => ['500', 0, 1, 0];
         yield 'empty result, overflow' => [str_repeat('9', 30), 0, 1, 0];
-        yield 'one full page' => ['1', 20, 1, 1];
-        yield 'one more than a page' => ['2', 21, 2, 2];
-        yield 'too far is the last page' => ['999', 45, 3, 3];
-        yield 'overflow is the last page' => ['9223372036854775808', 45, 3, 3];
-        yield 'garbage is the first page' => ['abc', 45, 1, 3];
+        yield 'one full page' => ['1', self::PER_PAGE, 1, 1];
+        yield 'one more than a page' => ['2', self::PER_PAGE + 1, 2, 2];
+        yield 'too far is the last page' => ['999', self::THREE_PAGES, 3, 3];
+        yield 'overflow is the last page' => ['9223372036854775808', self::THREE_PAGES, 3, 3];
+        yield 'garbage is the first page' => ['abc', self::THREE_PAGES, 1, 3];
     }
 }
