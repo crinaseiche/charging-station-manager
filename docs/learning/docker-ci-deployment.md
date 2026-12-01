@@ -8,7 +8,8 @@ Decision records: [ADR-0001](../decisions/0001-docker-development-environment.md
 | `php` | PHP-FPM, runs Composer/console/tests | runs as your host UID/GID (files you create stay yours); source is a **bind mount** |
 | `nginx` | web server, only executes `index.php` | published on `127.0.0.1:8080` only |
 | `db` | MySQL 8.4 | data in the named volume `db_data`; published on `127.0.0.1:3307` only |
-| `worker` | `messenger:consume async` (later also the scheduler) | same image and code as `php`; `restart: unless-stopped`; `--time-limit` and `--memory-limit` so it recycles itself |
+| `worker` | `messenger:consume async` (payments) | same Dockerfile and code as `php`; `restart: unless-stopped`; `--time-limit` and `--memory-limit` so it recycles itself |
+| `scheduler` | `messenger:consume scheduler_default` (recurring jobs) | same as the worker; exactly one instance |
 
 Rules we follow (CLAUDE.md): separate containers for PHP-FPM, Nginx, MySQL; no PHP or MySQL needed on the host; persistent volume for the database; **no Docker socket mount, no privileged containers**; ports bound to `127.0.0.1` only.
 

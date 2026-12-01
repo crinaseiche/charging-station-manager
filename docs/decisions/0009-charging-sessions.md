@@ -23,6 +23,10 @@ Sessions start and stop on stations, cost money and are created concurrently. We
 - Row locks serialize starts per station only; other stations are unaffected.
 - A real two-request race is not reproducible in PHPUnit; the lock tests hold the row on a second connection instead.
 
+## Update (2026-12-01, implementation evolved)
+- Stop is no longer only optimistic: `SessionService::stop()` locks and reloads the session row (pessimistic), checks the status and compares the version; Doctrine's version check stays as a safety net. Reason: two concurrent stops could end in a unique-key error instead of a clean 409.
+- Two more session indexes exist (stale detector, reports): [ADR-0012](0012-stale-session-detection-and-scheduler.md), [ADR-0013](0013-reporting-and-database-performance.md).
+
 ## Alternatives considered
 - Unique index on an "active" generated column: clever, but harder to explain and to change.
 - Only optimistic locking for start: cannot protect an insert of a new row.

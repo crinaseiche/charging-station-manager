@@ -1,6 +1,6 @@
 # Task 012 – Station occupancy
 
-- **Status:** Implemented; verified by the agent (`composer ci`) and by the independent QA agent in a browser (run o1); in review.
+- **Status:** Done (PR #9 merged, `992caf8` on `main`)
 - **Branch / commit:** `feature/task-012-station-occupancy`
 - **Decisions:** none new (no ADR: a derived read model, easy to change). Builds on [ADR-0009](../decisions/0009-charging-sessions.md), [ADR-0014](../decisions/0014-backward-compatibility-strategy.md).
 

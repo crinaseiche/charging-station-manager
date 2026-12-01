@@ -23,7 +23,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 013 | Pagination and filters for the web stations list | Done | PR #10 merged, `a871fa3` on `main`; independent browser QA 15/15, no index needed (EXPLAIN) | [013](features/013-station-list-pagination.md) |
 | 014 | Pagination for the web sessions list | Done | PR #11 merged, `4c1f5ae` on `main`; independent browser QA 18/18, EXPLAIN-driven "ids first" query | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
-| 016 | Status filter on the sessions list; web page size 5 | Done | squash-merged to `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
+| 016 | Status filter on the sessions list; web page size 5 | Done | PR #12 merged, `0c1bedb` on `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 563 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
@@ -34,7 +34,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").
 - Docker Compose commands run outside the Claude Code sandbox (`excludedCommands` in `.claude/settings.json`); never pipe or chain them outside quotes.
-- Sandbox placeholder files (`.bashrc`, `.zprofile`, `.idea`, `.vscode`, `.claude/agents` and similar) appear untracked in `git status`; never stage them (stage files by name).
+- Sandbox placeholder files (`.bashrc`, `.zprofile`, `.idea`, `.vscode`, `.claude/hooks` and similar) appear untracked in `git status`; never stage them (stage files by name).
 - Workers and the scheduler load the compiled container at start: after `cache:clear`, a deployment or a migration that rebuilds the dev cache, restart them (`restart worker scheduler`); Docker also restarts a crashed one.
 - Known limitations: provider call under a row lock ([ADR-0010](decisions/0010-asynchronous-payments-with-messenger.md)); login timing is not constant ([ADR-0011](decisions/0011-authentication-and-authorization.md)); no rate limit on the report endpoint; one scheduler instance only ([ADR-0012](decisions/0012-stale-session-detection-and-scheduler.md)).
 - OpenAPI attributes: the code uses `OpenApi\Attributes\*`, deprecated since swagger-php 7.0 (removed in 8.0; installed 7.11.0) in favour of `OpenApi\Spec\*`. They are kept because NelmioApiDocBundle 5.14.0 is built on the older `OpenApi\Annotations` classes: `Spec\Response` rejects Nelmio's `Model` as content (tried 2026-11-30), and Nelmio's own `Model` extends the deprecated `Attributes\Attachable`, which logs the only runtime deprecation. Migrate once a Nelmio release supports `OpenApi\Spec`, and before moving to swagger-php 8 (see [ADR-0008](decisions/0008-rest-api-conventions.md)). Not silenced, no downgrade.

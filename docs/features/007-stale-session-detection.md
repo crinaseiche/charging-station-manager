@@ -1,6 +1,6 @@
 # Task 007 – Stale Session Detection, Console Command and Scheduler
 
-- **Status:** Implemented and verified locally by the agent; part of the overnight pull request.
+- **Status:** Done (PR #6 merged, `63a7de9` on `main`)
 - **Branch / commit:** `feature/task-005-payments-security-scheduling`
 - **Decisions:** [ADR-0012](../decisions/0012-stale-session-detection-and-scheduler.md)
 
@@ -12,6 +12,7 @@ A console command that detects charging sessions that have been active for an un
 - `StaleSessionDetector`, command `app:sessions:flag-stale` (`--hours`, `--dry-run`), `FlagStaleSessions` / `PurgeExpiredApiTokens` messages and handlers, `App\Schedule` (every 10 minutes and every hour), command `app:tokens:purge-expired`.
 - API: `stale` and `staleFlaggedAt` in the session response (additive), `stale` list filter. Web: badge, banner, filter link.
 - `compose.yaml`: the worker consumes `async` and `scheduler_default`.
+- **Update (2026-12-01):** the scheduler is now a separate service and the index is `(status, stale_flagged_at, started_at)`; see the update in [ADR-0012](../decisions/0012-stale-session-detection-and-scheduler.md).
 
 ## Verification
 Agent-verified locally in Docker (2026-11-30):

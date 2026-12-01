@@ -1,7 +1,7 @@
 # Task 016 – Status filter on the web sessions list, page size 5
 
-- **Status:** Done
-- **Branch / commit:** `feature/task-016-session-status-filter`, squash-merged to `main`
+- **Status:** Done (PR #12 merged, `0c1bedb` on `main`)
+- **Branch / commit:** `feature/task-016-session-status-filter`
 - **Decisions:** none new (same pattern as [Task 013](013-station-list-pagination.md))
 
 ## Requirements

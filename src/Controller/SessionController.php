@@ -35,7 +35,7 @@ final class SessionController extends AbstractController
         $meta = $input->meta($sessions->countMatching($input->toQuery(1)));
 
         return $this->render('session/index.html.twig', [
-            // One query for the page (the station is fetch-joined, no N+1); none when there is nothing to show.
+            // Two queries for the page (ids first, then rows with their station, no N+1); none when there is nothing to show.
             'sessions' => $meta->total > 0 ? $sessions->search($input->toQuery($meta->page)) : [],
             'meta' => $meta,
             'filters' => $input->filters(),

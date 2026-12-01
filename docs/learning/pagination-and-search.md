@@ -1,16 +1,16 @@
-# Pagination, sorting and search (Task 013)
+# Pagination, sorting and search (Tasks 013, 014 and 016)
 
-The web stations list (`/stations`) is paged (20 per page) and filtered (`status`, `occupancy`, `q`). The REST API list (`GET /api/v1/stations`) uses the same query objects and repository methods. Numbers below are single `EXPLAIN ANALYZE` runs on the **test** database seeded with 5,008 stations and 100,008 sessions (MySQL 8.4); they show the shape of the cost, they are not benchmarks.
+The web stations list (`/stations`) is paged (5 per page since Task 016; 20 when the numbers below were measured) and filtered (`status`, `occupancy`, `q`). The REST API list (`GET /api/v1/stations`) uses the same query objects and repository methods. Numbers below are single `EXPLAIN ANALYZE` runs on the **test** database seeded with 5,008 stations and 100,008 sessions (MySQL 8.4); they show the shape of the cost, they are not benchmarks.
 
 ## Where to look
 | What | File |
 |---|---|
-| Forgiving reading of the web query string, page clamping, pagination envelope | `src/Web/StationListInput.php` |
+| Forgiving reading of the web query string, page clamping, pagination envelope | `src/Web/ForgivingQuery.php`, `src/Web/StationListInput.php`, `src/Web/SessionListInput.php` |
 | The same filter/sort/page object the API validates | `src/Api/StationListQuery.php` |
 | `search()` (page), `countMatching()` (total), `filtered()` (all filters, once) | `src/Repository/ChargingStationRepository.php` |
 | Thin controllers: web and API | `src/Controller/StationController.php`, `src/Controller/Api/V1/StationController.php` |
 | Envelope `{page, limit, total, pages}` | `src/Api/PageMeta.php` |
-| Pager, filter form | `templates/station/index.html.twig` |
+| Pager, filter form | `templates/_pager.html.twig`, `templates/station/index.html.twig` |
 
 ## 1. Offset vs cursor (keyset) pagination
 - **Offset:** `ORDER BY name, id LIMIT 20 OFFSET 40`. Simple, you can jump to page 7 and show "page 3 of 9". Cost: MySQL must produce and discard the first 40 rows, so deep pages are slower (measured: page 1 about 2 ms, offset 4,980 about 6.5 ms, because the sort then keeps 5,000 rows instead of 20).

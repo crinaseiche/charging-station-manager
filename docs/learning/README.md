@@ -34,7 +34,7 @@ Decisions and the "why": [../decisions/README.md](../decisions/README.md). What 
 3. `docker compose logs worker`: show the retry delays. Create a `PAY-DOWN` station: show `messenger:stats`, `failed:show`, `failed:retry`.
 4. As viewer: try `POST /stations` (403); as operator: start a session but not delete a station.
 5. `app:report:explain --env=test --analyze` after `app:perf:seed --env=test`: show the covering index.
-6. `composer ci`: PHPStan level 8, 311 tests, migrations on a clean database.
+6. `composer ci`: PHPStan level 8, all tests (563 on 2026-12-01), migrations on a clean database.
 
 ## Questions to ask yourself before Friday (answers are in the guides)
 - Why 409 and not 400 for "station already has an active session"?

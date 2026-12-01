@@ -1,6 +1,6 @@
 # Task 009 – Backward Compatibility, Safe Migration and Legacy Refactoring
 
-- **Status:** Implemented and verified locally by the agent; part of the overnight pull request.
+- **Status:** Done (PR #6 merged, `63a7de9` on `main`)
 - **Branch / commit:** `feature/task-005-payments-security-scheduling`
 - **Decisions:** [ADR-0014](../decisions/0014-backward-compatibility-strategy.md)
 

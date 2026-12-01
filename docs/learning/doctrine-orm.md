@@ -38,7 +38,7 @@ The `EntityManager` keeps an **identity map** (one object per row per request) a
 
 ## 5. Repositories and queries
 - `src/Repository/*Repository.php` extend `ServiceEntityRepository` (autowired). Simple lookups: `findOneBy(['station' => $s, 'status' => ...])`.
-- **QueryBuilder** for dynamic queries: `ChargingStationRepository::search()` (filters, `LIKE` with escaped wildcards, whitelisted sort, `setFirstResult/setMaxResults`) and `ChargingSessionRepository::search()` (**fetch join**: `->join('s.station','st')->addSelect('st')` loads stations in the same query, preventing N+1).
+- **QueryBuilder** for dynamic queries: `ChargingStationRepository::search()` (filters, `LIKE` with escaped wildcards, whitelisted sort, `setFirstResult/setMaxResults`) and `ChargingSessionRepository::search()` (**fetch join**: `->join('s.station','st')->addSelect('st')` in its second step, after the ids of the page, loads stations together with the sessions, preventing N+1).
 - **N+1** = one query for the list plus one query per row for a relation. Prevent with a fetch join, or select only what you need. We test it: `SessionApiTest::testTheListUsesTheSameNumberOfQueriesForOneAndForManySessions` compares query counts using the profiler.
 - Prefer `COUNT` queries and `IDENTITY(s.station)` instead of joining when you only need the id.
 - DQL/QueryBuilder vs raw SQL: use DBAL (`$connection->fetchAllAssociative`) for reports that do not map to entities (see the reporting feature).

@@ -1,8 +1,10 @@
 # Task 014 – Pagination for the web sessions list
 
-- **Status:** In review (implemented 2026-12-01; `composer ci`, EXPLAIN and independent browser QA: see Verification)
+- **Status:** Done (PR #11 merged, `4c1f5ae` on `main`)
 - **Branch / commit:** `feature/task-014-session-list-pagination` (after Task 013). Learning guide: [pagination-and-search](../learning/pagination-and-search.md)
 - **Decisions:** no ADR (reversible, local to one repository method); the "ids first" query is explained below.
+
+> **Update (2026-12-01):** the web page size is 5 since [Task 016](016-session-status-filter.md), which also added the status filter to the sessions list. The text and measurements below describe the state with 20 per page.
 
 ## Requirements
 `/sessions` shows only the 50 newest sessions with no pager and no message, so older sessions cannot be reached in the web UI. Add pagination (20 per page, deterministic order newest first with the id as tie-break) and keep the existing "only sessions flagged for review" filter in every link. The API list is already paginated and does not change. The web UI is forgiving with invalid input (arrays included); the API keeps its validation.

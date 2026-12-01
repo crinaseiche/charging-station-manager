@@ -1,6 +1,6 @@
 # Task 004 – Charging Sessions
 
-- **Status:** Implemented, verified locally and manually by the project owner; pull request awaiting review and merge.
+- **Status:** Done (verified locally and manually by the project owner; PR #5 merged, `e06f1cd` on `main`)
 - **Branch / commit:** `feature/task-004-charging-sessions`
 - **Decisions:** [ADR-0009](../decisions/0009-charging-sessions.md), building on [ADR-0008](../decisions/0008-rest-api-conventions.md)
 
@@ -29,6 +29,8 @@ Agent-verified locally in Docker (2026-11-30):
 - Smoke test through Nginx on the dev database (migration applied): start 201, second start 409, `1.5` rejected 422, delete with a session 409, stop 200 with cost 893 cents for 25.5 kWh, second stop 409. The probe rows were removed by id afterwards.
 Manually verified by the project owner (2026-11-30) in the web interface: starting and stopping a session, the session list and details, the calculated cost, and that a station with sessions cannot be deleted. Everything tested worked as expected.
 - Not verified: the sessions API by hand (Swagger UI or Postman), a true parallel race of two requests.
+
+> **Update (2026-12-01):** authentication ([006](006-authentication-and-authorization.md)) and list pagination ([014](014-session-list-pagination.md)) were added later; the list below is the state at the time of this task.
 
 ## Known limitations / follow-ups
 - No archive: stations with sessions cannot be deleted.

@@ -22,6 +22,10 @@ The operator interface for charging stations needs list, create, show, edit and 
 - Deleting a station will need a rule once other data references it.
 - The race-condition path (concurrent duplicate serial) is handled but has no automated test.
 
+## Update (2026-12-01, implementation evolved)
+- "No service layer" no longer holds: writes go through `StationService` since the API needed the same rules ([ADR-0008](0008-rest-api-conventions.md)).
+- Deleting a station now has the rule foreseen above: refused when it has sessions ([ADR-0009](0009-charging-sessions.md)).
+
 ## Alternatives considered
 - DTO with duplicated constraints: rejected, a second set of rules to keep in sync.
 - Serial number setter on the entity: rejected, it would weaken the identity rule for one form.
