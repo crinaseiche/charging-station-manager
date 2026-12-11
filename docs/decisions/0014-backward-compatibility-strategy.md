@@ -19,7 +19,7 @@ Consumers of API v1 and rows in the database already exist. Features keep arrivi
 - Deprecated fields stay in every response until a version change: a small cost in payload and in maintenance.
 - Contract tests make intentional API changes slightly more laborious, which is the point.
 - Backfills are operational steps: someone must run and verify them (the command reports what remains).
-- The energy column is not yet used by the report; switching readers is the next release step.
+- Readers moved in [Task 017](../features/017-report-reads-energy-wh.md): the report sums `COALESCE(energy_wh, meter_stop_wh - meter_start_wh)` (still tolerant) and the report index gained `energy_wh`. Next contract steps: a CHECK constraint (completed sessions have `energy_wh`), then dropping the fallback and the meter columns from the report index.
 
 ## Alternatives considered
 - Rename fields and bump to `/api/v2` immediately: heavy for a small change.

@@ -87,13 +87,14 @@ final class SeedPerformanceDataCommand extends Command
 
         // 95 % completed sessions, 5 % still active. Start times are spread over the last N days.
         $this->connection->executeStatement(
-            "INSERT INTO charging_session (station_id, status, started_at, ended_at, meter_start_wh, meter_stop_wh, price_cents_per_kwh, currency, cost_cents, stale_flagged_at, version)
+            "INSERT INTO charging_session (station_id, status, started_at, ended_at, meter_start_wh, meter_stop_wh, energy_wh, price_cents_per_kwh, currency, cost_cents, stale_flagged_at, version)
              SELECT s.id,
                     IF(g.done, 'completed', 'active'),
                     g.started,
                     IF(g.done, g.started + INTERVAL g.minutes MINUTE, NULL),
                     g.meter_start,
                     IF(g.done, g.meter_start + g.energy, NULL),
+                    IF(g.done, g.energy, NULL),
                     35, 'EUR',
                     IF(g.done, ROUND(g.energy * 35 / 1000), NULL),
                     NULL, 1

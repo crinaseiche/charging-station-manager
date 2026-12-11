@@ -8,7 +8,7 @@ Decision record: [ADR-0013](../decisions/0013-reporting-and-database-performance
 ## 2. The query (JOIN, GROUP BY, aggregates, DBAL QueryBuilder)
 ```sql
 SELECT COUNT(s.id) AS sessions,
-       COALESCE(SUM(s.meter_stop_wh - s.meter_start_wh), 0) AS energy_wh,
+       COALESCE(SUM(COALESCE(s.energy_wh, s.meter_stop_wh - s.meter_start_wh)), 0) AS energy_wh, -- stored, else meters (Task 017)
        COALESCE(SUM(s.cost_cents), 0) AS billed_cents,
        COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN p.amount_cents ELSE 0 END), 0) AS paid_cents,
        st.id AS group_key, st.name AS group_label
@@ -75,6 +75,8 @@ Why: `status` has only 2 values, so `ref` access looked cheap to the cost model 
 The totals query (no grouping, no row cap, run in the same read-only transaction as the rows so both see one snapshot) scans the same 7,386 index entries with one lookup per row on `uniq_payment_session`; `app:report:explain` shows all three plans.
 
 Final plan (by station): `s: range, key=idx_charging_session_report, rows=14672, Extra: Using where; Using index; Using temporary; Using filesort`, then `st: eq_ref PRIMARY` and `p: eq_ref uniq_payment_session` (one lookup per row, all by unique key). `Using temporary; Using filesort` remain for GROUP BY / ORDER BY, on only ~7,400 rows.
+
+**Revisited in Task 017 ("must be revisited when the report reads other columns").** The report started to read `energy_wh`. On the old index MySQL dropped it at once for the stale-session index (95,012 rows read): 5.5-7.8x slower. Appending `energy_wh` (new migration, one `ALTER TABLE ... DROP INDEX, ADD INDEX`) brought back the covering range scan within 2-9% of the old times. Numbers: [017](../features/017-report-reads-energy-wh.md). Lesson: a covering index is only covering for the exact column list; one new column in the SELECT can flip the plan.
 
 Trade-offs of the covering index: it is bigger and slows writes a little (one row update when a session stops), and it must be revisited when the report reads other columns. Alternatives: `FORCE INDEX` (works, but couples code to an index name and can be wrong when the data changes), a summary table updated per session or per day (fastest reads, more code and consistency work), or a read replica.
 

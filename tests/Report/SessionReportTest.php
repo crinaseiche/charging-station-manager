@@ -112,6 +112,45 @@ final class SessionReportTest extends KernelTestCase
         self::assertSame([1, 4_000], [$report->rows[1]->sessions, $report->rows[1]->energyWh]);
     }
 
+    public function testTheStoredEnergyIsReportedNotTheMeterDifference(): void
+    {
+        $station = $this->station('Alpha', 'SN-A');
+        $this->storeEnergy($this->completedSession($station, '2026-11-10 10:00:00', 5_000), 4_200);
+        // A stored 0 is a value, not "missing": it must not fall back to the meters (1,000 Wh here).
+        $this->storeEnergy($this->completedSession($station, '2026-11-11 10:00:00', 1_000), 0);
+
+        $byStation = $this->reports->reportFor($this->query('2026-11-01', '2026-11-30'));
+        $byDay = $this->reports->reportFor($this->query('2026-11-01', '2026-11-30', ReportGroupBy::Day));
+
+        self::assertSame(4_200, $byStation->rows[0]->energyWh);
+        self::assertSame(4_200, $byStation->totals->energyWh);
+        self::assertSame([4_200, 0], [$byDay->rows[0]->energyWh, $byDay->rows[1]->energyWh]);
+    }
+
+    public function testASessionWithoutStoredEnergyFallsBackToTheMeters(): void
+    {
+        $station = $this->station('Alpha', 'SN-A');
+        // Completed before energy_wh existed and not backfilled yet: the meters still give the right answer.
+        $this->storeEnergy($this->completedSession($station, '2026-11-10 09:00:00', 3_000), null);
+        $this->completedSession($station, '2026-11-10 10:00:00', 2_000); // stored 2,000 by complete()
+
+        $byStation = $this->reports->reportFor($this->query('2026-11-01', '2026-11-30'));
+        $byDay = $this->reports->reportFor($this->query('2026-11-01', '2026-11-30', ReportGroupBy::Day));
+
+        self::assertSame(5_000, $byStation->rows[0]->energyWh);
+        self::assertSame(5_000, $byStation->totals->energyWh);
+        self::assertSame(5_000, $byDay->rows[0]->energyWh);
+    }
+
+    /** Overwrites the stored energy directly in the table (a value that differs from the meters, or NULL = not backfilled). */
+    private function storeEnergy(ChargingSession $session, ?int $energyWh): void
+    {
+        $this->entityManager->getConnection()->executeStatement(
+            'UPDATE charging_session SET energy_wh = :energy WHERE id = :id',
+            ['energy' => $energyWh, 'id' => $session->getId()],
+        );
+    }
+
     public function testBothEndsOfThePeriodAreIncludedAndOutsideSessionsAreNot(): void
     {
         $station = $this->station('Alpha', 'SN-A');
