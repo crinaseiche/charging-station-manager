@@ -24,7 +24,8 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
  * No N+1: the station name comes from the same query (JOIN), the payment from a LEFT JOIN.
  *
  * Performance notes (measured plans: docs/learning/mysql-performance.md):
- * - one covering index (status, ended_at, currency, station_id, cost_cents, meter_*) answers the whole scan;
+ * - one covering index (status, ended_at, currency, station_id, cost_cents, meter_*, energy_wh) answers the whole scan;
+ *   every column read here must be in it, or MySQL switches to the stale-session index (Task 017: 5-8x slower);
  * - the payment join uses the unique index on payment.session_id;
  * - the result is bounded by LIMIT.
  */
@@ -194,7 +195,9 @@ final class SessionReportService
         return $this->connection->createQueryBuilder()
             ->select(
                 'COUNT(s.id) AS sessions',
-                'COALESCE(SUM(s.meter_stop_wh - s.meter_start_wh), 0) AS energy_wh',
+                // Stored energy first; the meters only for rows the backfill has not reached yet (same rule as
+                // ChargingSession::getEnergyWh(), expand / backfill / contract in ADR-0014).
+                'COALESCE(SUM(COALESCE(s.energy_wh, s.meter_stop_wh - s.meter_start_wh)), 0) AS energy_wh',
                 'COALESCE(SUM(s.cost_cents), 0) AS billed_cents',
                 'COALESCE(SUM(CASE WHEN p.status = :succeeded THEN p.amount_cents ELSE 0 END), 0) AS paid_cents',
             )

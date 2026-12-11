@@ -20,5 +20,5 @@ Agent-verified locally in Docker (2026-11-30):
 - Not verified: the removal steps (readers migrated, CHECK constraint, removing the deprecated fields) are described, not executed; behaviour with very large backfills (the tests use small batches).
 
 ## Known limitations / follow-ups
-- `energy_wh` is not read by the report yet (next release step, with an index change).
+- `energy_wh` is read by the report since [Task 017](017-report-reads-energy-wh.md) (with an index change).
 - No consumer inventory (who calls which fields); a real deprecation needs access logs or API keys.

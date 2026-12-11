@@ -40,6 +40,9 @@ final class PerformanceCommandsTest extends KernelTestCase
         self::assertSame(200, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM charging_session'));
         self::assertGreaterThan(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM payment'));
         self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM charging_session WHERE status = 'completed' AND (ended_at IS NULL OR cost_cents IS NULL)"));
+        // Like real sessions since Task 009 (dual write): completed ones store their energy, running ones have none yet.
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM charging_session WHERE status = 'completed' AND (energy_wh IS NULL OR energy_wh <> meter_stop_wh - meter_start_wh)"));
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM charging_session WHERE status = 'active' AND energy_wh IS NOT NULL"));
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--purge' => true]));
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM charging_session'));

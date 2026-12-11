@@ -22,7 +22,10 @@ use Doctrine\ORM\Mapping as ORM;
 // A COVERING index (it holds every column the report reads), so MySQL answers from the index alone. A plain
 // (status, ended_at) index was ignored by the optimizer in favour of the stale-session index (measured, see
 // docs/learning/mysql-performance.md); the covering one is chosen on its own and is the fastest plan.
-#[ORM\Index(name: 'idx_charging_session_report', columns: ['status', 'ended_at', 'currency', 'station_id', 'cost_cents', 'meter_start_wh', 'meter_stop_wh'])]
+// energy_wh was appended when the report started to read it (Task 017): without it the index was no longer covering
+// and MySQL fell back to the stale-session index, 5-8x slower (measured, docs/features/017-report-reads-energy-wh.md).
+// The meters stay while the report falls back to them for rows without a stored value.
+#[ORM\Index(name: 'idx_charging_session_report', columns: ['status', 'ended_at', 'currency', 'station_id', 'cost_cents', 'meter_start_wh', 'meter_stop_wh', 'energy_wh'])]
 // Serves the stale-session detector: WHERE status = 'active' AND stale_flagged_at IS NULL AND started_at < ? ORDER BY started_at.
 #[ORM\Index(name: 'idx_charging_session_status_stale_started_at', columns: ['status', 'stale_flagged_at', 'started_at'])]
 class ChargingSession

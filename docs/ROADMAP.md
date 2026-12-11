@@ -24,6 +24,7 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 014 | Pagination for the web sessions list | Done | PR #11 merged, `4c1f5ae` on `main`; independent browser QA 18/18, EXPLAIN-driven "ids first" query | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 | 016 | Status filter on the sessions list; web page size 5 | Done | PR #12 merged, `0c1bedb` on `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
+| 017 | Session report reads the stored energy (`energy_wh`) | Done (pending review) | branch `feature/task-017-report-energy-wh`, pull request open, not merged; `composer ci` 565 tests; index widened by measurement | [017](features/017-report-reads-energy-wh.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 563 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
