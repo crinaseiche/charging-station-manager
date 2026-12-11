@@ -1,6 +1,6 @@
 # Task 017 – Session report reads the stored energy (`energy_wh`)
 
-- **Status:** Done (pending review; pull request open, not merged)
+- **Status:** Done (PR #15 merged (squash), `2091657` on `main`)
 - **Branch / commit:** `feature/task-017-report-energy-wh`
 - **Decisions:** next release step of [ADR-0014](../decisions/0014-backward-compatibility-strategy.md); index rules from [ADR-0013](../decisions/0013-reporting-and-database-performance.md)
 
@@ -38,12 +38,13 @@ After migration `Version20261211212028` (`energy_wh` appended to `idx_charging_s
 | totals | 20.6 ms (18.6-21.9) | +9% |
 
 - Plan: covering range scan on `idx_charging_session_report` again (7,386 entries). `--force-index` gives the same plan and times; `--without-index` falls back to the stale-session index (143-151 ms).
-- **Migration and rollback** on the test database (100,000 rows): up 451 ms → `doctrine:schema:validate` in sync; down (`migrate prev`, run by the owner: the agent's permissions deny rollbacks) 416 ms → validate reports "not in sync" (7-column index back, entity declares 8), proving `down()`; up again 407 ms → in sync. These runs predate the explicit `ALGORITHM=INPLACE, LOCK=NONE` (added after review, 2026-12-12); with it, `up()` ran on MySQL 8.4 in `composer ci` (fresh database; MySQL checks the clause per operation, not per data size). `down()` with the clause was not re-run (same operation type as `up()`).
+- **Migration and rollback** on the test database (100,000 rows): up 451 ms → `doctrine:schema:validate` in sync; down (`migrate prev`, run by the owner: the agent's permissions deny rollbacks) 416 ms → validate reports "not in sync" (7-column index back, entity declares 8), proving `down()`; up again 407 ms → in sync. These runs predate the explicit `ALGORITHM=INPLACE, LOCK=NONE` (added after review, 2026-12-12); with it, `up()` ran on MySQL 8.4 in `composer ci` (fresh database; MySQL checks the clause per operation, not per data size). After the merge (2026-12-12) the full cycle with the clause was repeated on the test database seeded with 100,000 sessions: down (`migrate prev`, run by the owner) 500 ms → validate "not in sync"; up 422 ms → in sync.
 - **Station occupancy filter** (Task 012/013 use the same index; hand-written equivalent of the `charging` count query, EXPLAIN ANALYZE in the MySQL client, run by the owner): identical plan with the old and the widened index, covering lookup on `idx_charging_session_report (status='active')`, 5,000 active sessions deduplicated to 10 stations: 1.50 ms (old) vs 1.57 ms (new).
 - **Tests:** new `SessionReportTest::testTheStoredEnergyIsReportedNotTheMeterDifference` (failed first: 6000 instead of 4200) and `testASessionWithoutStoredEnergyFallsBackToTheMeters` (passed before and after: pins the fallback); `PerformanceCommandsTest` seed assertions (failed first: 190 completed rows without `energy_wh`). `ContractTest` and `ApiAndWebReportTest` unchanged and green.
 - **Dev database, API output:** `GET /api/v1/reports/sessions?from=2026-11-01&to=2026-12-11` as operator, `groupBy=station` and `groupBy=day`, saved before and after the query change: byte-identical (14 sessions, 617,034 Wh). The dev data is backfilled, so this checks the stored-value path; the fallback path is covered by the tests.
 - `composer ci` (2026-12-11, and again 2026-12-12 after the review fixes): PHPStan level 8, style, lints, audit, migrations on a fresh test database, schema validation: green; **565 tests, 2,059 assertions** (563 before).
-- Not done: the new migration is not applied to the dev database (run `doctrine:migrations:migrate` there when taking the branch); no independent browser QA (no UI change).
+- **Dev database, after the merge** (2026-12-12): `doctrine:migrations:migrate` applied `Version20261211212028` in 56 ms; `doctrine:schema:validate` in sync; worker and scheduler restarted (healthy). Report API output (2026-11-01 to 2026-12-12, by station and by day) byte-identical before and after the migration (14 sessions, 617,034 Wh). Smoke check through nginx as operator: stations (incl. `occupancy=charging`), sessions and report API 200; `/login` 200; anonymous `/reports` and `/api/doc.json` 302 to login (`ROLE_VIEWER` required, as configured).
+- Not done: no independent browser QA (no UI change).
 
 ## Known limitations / follow-ups
 - **Deploy order:** run the migration before or together with the code. The new query on the old index gives correct numbers but the slow plan (5-8x, see above) until the index is widened.

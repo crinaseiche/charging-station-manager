@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-01.
+Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-12.
 
 ## Tasks
 | Task | Title | Status | Evidence | Doc |
@@ -24,13 +24,13 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 014 | Pagination for the web sessions list | Done | PR #11 merged, `4c1f5ae` on `main`; independent browser QA 18/18, EXPLAIN-driven "ids first" query | [014](features/014-session-list-pagination.md) |
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 | 016 | Status filter on the sessions list; web page size 5 | Done | PR #12 merged, `0c1bedb` on `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
-| 017 | Session report reads the stored energy (`energy_wh`) | Done (pending review) | branch `feature/task-017-report-energy-wh`, pull request open, not merged; `composer ci` 565 tests; index widened by measurement | [017](features/017-report-reads-energy-wh.md) |
+| 017 | Session report reads the stored energy (`energy_wh`) | Done | PR #15 merged (squash), `2091657` on `main`; `composer ci` 565 tests; index widened by measurement; dev migrated | [017](features/017-report-reads-energy-wh.md) |
 
 ## Current state and next step
-- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work, learning guides, CI; `composer ci` passes with 563 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
+- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work (the report reads the stored `energy_wh` since Task 017), learning guides, CI; `composer ci` passes with 565 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: no planned task; feature freeze until the interview. Candidates after that: switch the report to `energy_wh` (compatibility roadmap step), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: no planned task; implementation paused for interview preparation. Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").
