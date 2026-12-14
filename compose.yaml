@@ -228,6 +228,11 @@ services:
     user: "${HOST_UID:?Set HOST_UID in .env.docker}:${HOST_GID:?Set HOST_GID in .env.docker}"
     environment:
       DATABASE_URL: "mysql://qa:qa_dev_password@db-qa:3306/charging_station_manager_qa?serverVersion=8.4.0&charset=utf8mb4"
+      # The QA broker (same synthetic values as &qa-rabbitmq-env below; an anchor cannot be used before it is defined):
+      # console checks and the telemetry commands in QA. Requests never publish to RabbitMQ (events go to the outbox).
+      RABBITMQ_HOST: rabbitmq-qa
+      RABBITMQ_USER: qa
+      RABBITMQ_PASSWORD: qa_dev_password
     # Only what the application needs to run, read-only. NOT the whole repository: it contains .env.local, .env.docker
     # and .git, which the QA containers (and anything that can run PHP in them) must never see.
     volumes:

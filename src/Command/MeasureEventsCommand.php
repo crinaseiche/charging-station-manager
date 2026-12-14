@@ -18,6 +18,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *   relay          outbox rows leaving messenger_messages (published to RabbitMQ and confirmed)
  *   analytics      rows added to processed_event for the analytics consumer
  *   notifications  rows added to processed_event for the notifications consumer
+ *   telemetry      rows added to meter_reading (increment B; Messenger or native consumers)
  *
  * Start it BEFORE starting the stage's worker(s): the clock starts at the first change it sees, so worker start-up
  * is excluded, and stops once --count events are done. Resolution: the poll interval (100 ms).
@@ -27,7 +28,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'app:events:measure', description: 'Measure events/s of the relay or a consumer (start it before the workers)')]
 final class MeasureEventsCommand extends Command
 {
-    private const array STAGES = ['relay', 'analytics', 'notifications'];
+    private const array STAGES = ['relay', 'analytics', 'notifications', 'telemetry'];
     private const int POLL_MICROSECONDS = 100_000;
 
     public function __construct(private readonly Connection $connection)
@@ -38,7 +39,7 @@ final class MeasureEventsCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addArgument('stage', InputArgument::REQUIRED, 'relay, analytics or notifications')
+            ->addArgument('stage', InputArgument::REQUIRED, 'relay, analytics, notifications or telemetry')
             ->addOption('count', null, InputOption::VALUE_REQUIRED, 'Events to wait for (1-1000000)', '1000')
             ->addOption('timeout', null, InputOption::VALUE_REQUIRED, 'Give up after this many seconds (1-3600)', '600');
     }
@@ -92,6 +93,10 @@ final class MeasureEventsCommand extends Command
     {
         if ('relay' === $stage) {
             return (int) $this->connection->fetchOne("SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'outbox'");
+        }
+
+        if ('telemetry' === $stage) {
+            return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM meter_reading');
         }
 
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM processed_event WHERE consumer = ?', [$stage]);

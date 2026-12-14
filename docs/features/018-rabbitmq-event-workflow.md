@@ -1,7 +1,7 @@
 # Task 018 – RabbitMQ event workflow behind a Messenger outbox relay (increment A)
 
-- **Status:** In progress. A1 merged (PR #17). A2–A4 implemented and verified 2026-12-14 on `feature/task-018-a2-outbox-relay`, in review; the user's lab for A2–A4 is pending.
-- **Branch / commit:** A1 `6564512` on `main`; A2–A4 `feature/task-018-a2-outbox-relay`
+- **Status:** Done. A1 merged (PR #17), A2–A4 merged 2026-12-14 (PR #18); the user's lab for A2–A4 is pending. Increment B is [Task 019](019-telemetry-throughput.md).
+- **Branch / commit:** A1 `6564512`, A2–A4 `d783b37` on `main`
 - **Decisions:** [ADR-0015](../decisions/0015-rabbitmq-with-outbox-relay.md) (Accepted); payments stay as in [ADR-0010](../decisions/0010-asynchronous-payments-with-messenger.md)
 
 ## Requirements
