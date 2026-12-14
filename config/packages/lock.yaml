@@ -1,0 +1,7 @@
+framework:
+    # Same Redis as the cache, same 1 s timeouts (config/packages/cache.yaml).
+    lock: '%env(LOCK_DSN)%?timeout=1&read_timeout=1'
+
+when@test:
+    framework:
+        lock: '%env(LOCK_DSN)%/1?timeout=1&read_timeout=1'

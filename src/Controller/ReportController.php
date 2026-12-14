@@ -6,7 +6,7 @@ namespace App\Controller;
 
 use App\Api\SessionReportQuery;
 use App\Enum\ReportGroupBy;
-use App\Report\SessionReportService;
+use App\Report\CachedSessionReports;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,7 +20,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 final class ReportController extends AbstractController
 {
     #[Route('/reports', name: 'app_report_index', methods: ['GET'])]
-    public function index(Request $request, SessionReportService $reports, ValidatorInterface $validator): Response
+    public function index(Request $request, CachedSessionReports $reports, ValidatorInterface $validator): Response
     {
         $requestedGrouping = $request->query->getString('groupBy', 'station');
         $groupBy = ReportGroupBy::tryFrom($requestedGrouping) ?? ReportGroupBy::Station;

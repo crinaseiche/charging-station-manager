@@ -9,6 +9,7 @@ use App\Enum\StationStatus;
 use App\Security\ApiTokenService;
 use App\Tests\Support\Authentication;
 use App\Tests\Support\CleansDatabase;
+use App\Tests\Support\RequiresRedis;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -21,6 +22,7 @@ final class ApiSecurityTest extends WebTestCase
 {
     use Authentication;
     use CleansDatabase;
+    use RequiresRedis;
 
     private KernelBrowser $client;
 
@@ -136,6 +138,7 @@ final class ApiSecurityTest extends WebTestCase
 
     public function testTooManyFailedLoginsAreThrottled(): void
     {
+        self::redisOrSkip(); // the throttling state lives in Redis; without it login throttling fails open (Task 021)
         $this->useFreshClientIp();
         $email = 'throttle-'.bin2hex(random_bytes(4)).'@example.test';
         $this->createUser('ROLE_OPERATOR', $email, 'op-password');

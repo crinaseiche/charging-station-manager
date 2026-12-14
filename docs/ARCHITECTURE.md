@@ -28,6 +28,7 @@ Windows browser ──► 127.0.0.1:15672 ─► rabbitmq (Management UI; AMQP r
 relay ─(outbox rows in db)─► rabbitmq ─► events-analytics, events-notifications ─► db
 app:telemetry:publish ─► rabbitmq (telemetry) ─► messenger:consume telemetry | app:telemetry:consume-native ─► db or dynamodb (TELEMETRY_SINK; on demand, no service)
 API /stations/{id}/readings ─► dynamodb:8000 (DynamoDB Local; 127.0.0.1:8000 for NoSQL Workbench)
+php, events-analytics ─► redis:6379 (report cache, rate limiter state, locks; no host port)
 ```
 | Service | Image | Notes |
 |---|---|---|
@@ -39,6 +40,7 @@ API /stations/{id}/readings ─► dynamodb:8000 (DynamoDB Local; 127.0.0.1:8000
 | `rabbitmq` | `rabbitmq:4.4-management-alpine` | message broker, data in named volume `rabbitmq_data`, fixed hostname (node `rabbit@rabbitmq`) |
 | `relay` | same image as `php` | declares the AMQP topology, then `messenger:consume outbox` (publishes events with confirms); exactly one instance ([ADR-0015](decisions/0015-rabbitmq-with-outbox-relay.md)) |
 | `events-analytics`, `events-notifications` | same image as `php` | `messenger:consume events_analytics` / `events_notifications`; scalable (`--scale`) |
+| `redis` | `redis:8.6-alpine` | Report cache (cache-aside, tags), rate limiter state, locks; AOF everysec, `volatile-lru`, volume `redis_data` ([ADR-0018](decisions/0018-redis-cache-and-rate-limiter.md)) |
 | `dynamodb` | `amazon/dynamodb-local:3.3.2` | DynamoDB API emulator (Java + SQLite), volume `dynamodb_data` (owned by uid 1000 via the one-shot `dynamodb-volume-init`); table `csm-telemetry` ([ADR-0017](decisions/0017-dynamodb-for-telemetry.md)) |
 
 One bridge network `app-network` (services reach each other by name). Ports are published on `127.0.0.1` only. Startup order via health checks: `db` → `php` → `nginx`. See [ADR-0001](decisions/0001-docker-development-environment.md).
@@ -50,7 +52,8 @@ docker/{php,nginx}/                 Dockerfile, php.ini, php-fpm pool, Nginx vho
 src/Entity, Enum, Repository        domain persistence layer
 src/Controller, src/Form, src/Web   web UI for charging stations (see Web interface); src/Web reads the lists' query strings forgivingly
 src/Controller/Api/V1, src/Api      REST API controllers (stations: attributes, sessions: YAML routes) and DTOs
-src/Service, src/Report             station, session and payment services, cost calculator, stale detector, reporting read model
+src/Service, src/Report             station, session and payment services, cost calculator, stale detector, reporting read model (+ Redis cache-aside)
+src/RateLimit, EventListener/ApiRateLimitListener   per-user API limit and fail-open login throttling on Redis (Task 021)
 src/Security, src/Payment           API tokens, station voter, security handlers; payment provider interface and simulation
 src/Message/Event, src/Messaging    integration events (`SessionCompleted`), event id, inbox, projection, simulated notifications
 src/Message/Telemetry, src/Telemetry   meter readings, sinks (MySQL, DynamoDB in src/Telemetry/DynamoDb) (Tasks 019, 020)
@@ -64,7 +67,7 @@ docs/                               this documentation; docs/learning/ = intervi
 ```
 
 ## QA environment
-Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `php-qa` and `worker-qa` (an allowlist of source directories read-only, no `.env.local`, `.env.docker` or `.git`; tmpfs `var/`), `rabbitmq-qa` (in memory) with `relay-qa` and `events-qa`, `dynamodb-qa` (in memory), `nginx-qa` (`127.0.0.1:8081`) on the internal network `csm-qa-net` without internet, host or development services. The browser QA agent (`.mcp.json`, `.claude/agents/qa-tester.md`) joins that network only. See [docs/qa/README.md](qa/README.md) and [Task 015](features/015-qa-infrastructure.md).
+Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `php-qa` and `worker-qa` (an allowlist of source directories read-only, no `.env.local`, `.env.docker` or `.git`; tmpfs `var/`), `rabbitmq-qa` (in memory) with `relay-qa` and `events-qa`, `dynamodb-qa` and `redis-qa` (in memory), `nginx-qa` (`127.0.0.1:8081`) on the internal network `csm-qa-net` without internet, host or development services. The browser QA agent (`.mcp.json`, `.claude/agents/qa-tester.md`) joins that network only. See [docs/qa/README.md](qa/README.md) and [Task 015](features/015-qa-infrastructure.md).
 
 ## Configuration
 `.env.docker` (ignored) feeds Compose; Compose builds `DATABASE_URL` and injects it into `php`, overriding the placeholder in `.env`. `.env.local` (ignored) holds `APP_SECRET`. Details: [ADR-0002](decisions/0002-environment-configuration-and-credentials.md).
