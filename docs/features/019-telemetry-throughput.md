@@ -34,6 +34,7 @@ Increment B of the Task 018 learning goals, separate from and independent of the
 - Messenger consumption confirmed as `basic.get`: with 3 workers running, `rabbitmqctl list_consumers` is empty.
 - Overload: 12 000 publishes into the 10 000-message queue with no consumer gave **10 001 confirmed, 1999 rejected** (nack → `TransportException`). The test pins it: a quorum queue with limit 2 accepts the 3rd message and rejects the 4th (refuses only once *over* the limit).
 - After the review: a mistyped `--queue` now fails at once (`404 NOT_FOUND`, exit 1) instead of reporting "0 handled".
+- After #18 was merged (PR #19 retargeted to `main`, CI green): QA migrated and `php-qa` rebuilt with ext-amqp; in QA 200 readings published and 200 stored by the native consumer. Dev regression: RabbitMQ stopped, 10 sessions completed, all 10 events reached both consumers after the restart.
 - Pitfalls met: a forgotten `basic.get` worker silently took 2237 readings during a run (invisible to RabbitMQ) → the bench now checks the queue depth; `rabbitmqctl list_queues` showed 8839 for a queue holding 10 001 (metrics lag on quorum queues).
 
 **Reading (bottleneck analysis):**
