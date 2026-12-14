@@ -32,7 +32,7 @@ framework:
             # ---------------------------------------------------------------------------------------------------------
 
             # Transactional outbox: rows in messenger_messages written on the business transaction's connection.
-            # Consumed only by the relay. Long retries (up to 60 s apart, about 20 min in total) so a broker outage
+            # Consumed only by the relay. Long retries (up to 60 s apart, about 15 min in total) so a broker outage
             # delays events instead of moving them to "failed" within seconds.
             outbox:
                 dsn: 'doctrine://default?queue_name=outbox&auto_setup=0'
@@ -45,7 +45,8 @@ framework:
                     multiplier: 2
                     max_delay: 60000
 
-            # Producer side, used only by the relay. Declares the whole topology before the first publish, so a
+            # Producer side, used only by the relay (never `messenger:consume events`: it would read both queues, and
+            # no handler matches, they are bound to events_analytics / events_notifications). Declares the whole topology before the first publish, so a
             # consumer that has never run yet still gets its queue (and its messages).
             events:
                 dsn: '%app.rabbitmq.dsn%'
@@ -76,6 +77,8 @@ framework:
                 serializer: messenger.transport.symfony_serializer
                 failure_transport: events_failed
                 options:
+                    # A failed message's retry copy is published here before the original is nacked: confirm it too.
+                    confirm_timeout: 5
                     exchange: *events_exchange
                     queues: { analytics.session-completed: *analytics_queue }
                 retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }
@@ -84,6 +87,8 @@ framework:
                 serializer: messenger.transport.symfony_serializer
                 failure_transport: events_failed
                 options:
+                    # A failed message's retry copy is published here before the original is nacked: confirm it too.
+                    confirm_timeout: 5
                     exchange: *events_exchange
                     queues: { notifications.session-completed: *notifications_queue }
                 retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }

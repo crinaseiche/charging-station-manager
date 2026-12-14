@@ -73,7 +73,7 @@ final class MeasureEventsCommand extends Command
             if ($done > 0 && null === $first) {
                 $first = $now;
             }
-            if ($done >= (int) $count && null !== $first) {
+            if ($done >= (int) $count) {
                 $seconds = max($now - $first, 0.001);
                 $io->success(sprintf('%s: %d events in %.1f s = %.0f events/s (clock started at the first event).', $stage, $done, $seconds, $done / $seconds));
 

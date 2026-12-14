@@ -13,7 +13,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
  * Read-only consistency check of the event workflow (Task 018), from the database side:
- * - outbox rows still waiting for the relay, and relay messages that gave up (queue "failed");
+ * - outbox rows still waiting for the relay, and messages that gave up (queues "failed" and "events_failed");
  * - per consumer, how many events it processed;
  * - whether the analytics projection agrees with the completed sessions (eventual consistency: it lags while
  *   events are in flight, and must match once the queues are empty).
@@ -38,7 +38,8 @@ final class EventsStatusCommand extends Command
 
         $io->table(['Counter', 'Value'], [
             ['Outbox rows waiting for the relay', $this->int("SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'outbox'")],
-            ['Relay messages that gave up (Doctrine queue "failed")', $this->int("SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'failed'")],
+            ['Messages that gave up in "failed" (relay events and payments)', $this->int("SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'failed'")],
+            ['Consumer events that gave up (events_failed)', $this->int("SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'events_failed'")],
             ['Completed sessions', $completed],
             ['Events processed by analytics', $this->int("SELECT COUNT(*) FROM processed_event WHERE consumer = 'analytics'")],
             ['Events processed by notifications', $this->int("SELECT COUNT(*) FROM processed_event WHERE consumer = 'notifications'")],

@@ -123,9 +123,9 @@ final class OutboxRelayTest extends KernelTestCase
                 $this->sessions->stop($session, 19_500);
                 self::assertSame(1, $this->outboxRows(), 'Inside the transaction the row exists.');
 
-                throw new \RuntimeException('Simulated failure after the business change.');
+                throw new SimulatedFailure('Simulated failure after the business change.');
             });
-        } catch (\RuntimeException $e) {
+        } catch (SimulatedFailure $e) {
             self::assertSame('Simulated failure after the business change.', $e->getMessage());
         }
 

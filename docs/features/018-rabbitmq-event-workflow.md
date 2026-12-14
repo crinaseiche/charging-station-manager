@@ -55,7 +55,7 @@ Hands-on learning of RabbitMQ and event-driven reliability for interview prepara
   - cleanup done.
 
 **A2–A4** (2026-12-14, by the agent, dev stack unless stated):
-- `composer ci` green: 585 tests, 2143 assertions (the 3 real-broker tests ran, not skipped).
+- `composer ci` green: 586 tests, 2173 assertions after the review fixes (the 3 real-broker tests ran, not skipped).
 - Topology after `setup-transports`: the exchanges, both quorum queues, `unroutable`, bindings `session.completed` (`rabbitmqctl list_bindings`).
 - Happy path: 5 stops gave 5 events in each consumer. QA: 5 stops on a fresh QA stack, projection equal to the completed sessions.
 - Broker outage, relay starting while it was down: 20 stops gave 20 waiting outbox rows, then 20/20 in each consumer after `start rabbitmq`. The relay crash-looped in `setup-transports` → fixed with a wait loop. Outage under a running relay: 10 stops, "Sending for retry #1..#3" with backoff, then 10/10 delivered, 0 in `failed`.
@@ -75,7 +75,10 @@ Hands-on learning of RabbitMQ and event-driven reliability for interview prepara
 
   Reading: the relay is the ceiling (one row lock, one confirm round trip per event). Analytics scales worse than notifications; all events hit one `station_daily_energy` row (hypothesis: row-lock contention). With 3 workers running, `rabbitmqctl list_consumers` was empty: Messenger polls with `basic.get`.
 
+- Independent code review (subagent, read-only, checked against vendor source): no critical issue. Fixed: retry copies on the consumer transports now use publisher confirms; the start-up wait loop prints the real error (verified: "Socket error: could not connect to host" during an outage); `AmqpDsnTest` now builds from the real `services.yaml`/`messenger.yaml`; the inbox uses a plain DBAL transaction; `app:sim:sessions` exists in dev/test only; stale comments, the status labels and a test exception class. Smoke test after the fixes: 3 stops, 3/3 in each consumer.
+
 ## Known limitations / follow-ups
 - See ADR-0015: at-least-once delivery, no ordering guarantee, single broker node and single relay (39 events/s here), exactly-once only for database side effects.
+- Review follow-ups not done: one relay is a convention, not enforced (extra relays are safe but unordered); `processed_event` has no retention; concurrent first inserts of a new projection row can deadlock (retried, safe thanks to the inbox, but can exhaust 3 retries under heavy load); the simulated sender does not use `eventId` as a provider idempotency key; consumer retry routing is verified live, not by a broker test.
 - `app:events:status` cannot tell pre-Task-018 sessions from lost events (it notes the difference). Measurements are single runs in a dev environment, not benchmarks.
 - Increment B (meter-reading telemetry, worker scaling, prefetch with a native consumer, overload and backpressure) is a separate task with its own design.

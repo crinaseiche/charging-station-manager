@@ -15,15 +15,18 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\DependencyInjection\Attribute\When;
 
 /**
  * Load generator for the RabbitMQ lab (Task 018): starts and stops N charging sessions through the real
  * SessionService, so every stop writes the session, the payment and the SessionCompleted outbox row in one
- * transaction, exactly like the API. Synthetic data only; meant for dev and test, not production.
+ * transaction, exactly like the API. Synthetic data only; registered in dev and test only.
  *
  *   php bin/console app:sim:sessions --count=20
  *   php bin/console app:sim:sessions --count=1 --serial=ST-NOTIFY-FLAKY-1     (failure simulations by serial)
  */
+#[When(env: 'dev')]
+#[When(env: 'test')]
 #[AsCommand(name: 'app:sim:sessions', description: 'Start and stop N synthetic charging sessions (outbox and RabbitMQ load generator)')]
 final class SimulateSessionsCommand extends Command
 {
