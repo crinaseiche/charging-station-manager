@@ -1,0 +1,19 @@
+# Task 021 (ADR-0018). State in the Redis pool cache.rate_limiter, each check under a lock (lock.factory, Redis):
+# without the lock two requests could read the same state and both be allowed.
+framework:
+    rate_limiter:
+        # Every authenticated /api/v1 call, per user (App\EventListener\ApiRateLimitListener).
+        # Token bucket: up to 120 at once (burst), refilled at 120 per minute, so a steady 2 requests/s never waits.
+        api_requests:
+            policy: token_bucket
+            limit: 120
+            rate: { interval: '1 minute', amount: 120 }
+            cache_pool: cache.rate_limiter
+
+when@test:
+    framework:
+        rate_limiter:
+            # Small, so the test can reach it; keys are per user id, so tests do not share a bucket.
+            api_requests:
+                limit: 30
+                rate: { interval: '1 minute', amount: 30 }

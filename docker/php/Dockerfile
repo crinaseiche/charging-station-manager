@@ -17,6 +17,12 @@ RUN pecl install amqp-2.3.0 \
     && docker-php-ext-enable amqp \
     && rm -rf /tmp/pear
 
+# redis: phpredis, the C extension for Redis (Task 021): Symfony's Redis cache adapter, rate limiter and lock store
+# use it. Pinned like amqp. (Predis would avoid the build but is slower.)
+RUN pecl install redis-6.3.0 \
+    && docker-php-ext-enable redis \
+    && rm -rf /tmp/pear
+
 # Composer comes from the official image (multi-stage COPY), no installer script needed.
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
