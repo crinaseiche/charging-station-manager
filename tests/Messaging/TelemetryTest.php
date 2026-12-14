@@ -15,6 +15,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -58,6 +59,20 @@ final class TelemetryTest extends KernelTestCase
         $store = new MeterReadingStore($this->connection, new Clock(), true);
 
         self::assertTrue($store->store($this->reading(), 'native'));
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM meter_reading'));
+    }
+
+    public function testAnInvalidReadingIsUnrecoverableAndNotStored(): void
+    {
+        $handler = self::getContainer()->get(StoreMeterReadingHandler::class);
+
+        foreach ([[0, 1, '2026-12-14T10:00:00+00:00'], [7, -1, '2026-12-14T10:00:00+00:00'], [7, 1, 'yesterday']] as [$station, $wh, $at]) {
+            try {
+                $handler(new MeterReadingReported(EventId::generate(), $station, $wh, $at));
+                self::fail('An invalid reading must not be accepted.');
+            } catch (UnrecoverableMessageHandlingException) {
+            }
+        }
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM meter_reading'));
     }
 

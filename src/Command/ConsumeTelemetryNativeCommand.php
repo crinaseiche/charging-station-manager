@@ -88,10 +88,12 @@ final class ConsumeTelemetryNativeCommand extends Command
         $queue = new \AMQPQueue($channel);
         $queue->setName($queueName);
 
-        $handled = 0;
+        $stored = 0;
+        $rejected = 0;
+        $lastActivity = microtime(true);
         $io->writeln(sprintf('Consuming %s with prefetch %d (basic.consume)...', $queueName, (int) $prefetch));
         try {
-            $queue->consume(function (\AMQPEnvelope $envelope, \AMQPQueue $queue) use (&$handled, $limit): bool {
+            $queue->consume(function (\AMQPEnvelope $envelope, \AMQPQueue $queue) use (&$stored, &$rejected, &$lastActivity, $limit): bool {
                 try {
                     $reading = $this->serializer->decode(['body' => $envelope->getBody(), 'headers' => $envelope->getHeaders()])->getMessage();
                     if (!$reading instanceof MeterReadingReported) {
@@ -99,25 +101,33 @@ final class ConsumeTelemetryNativeCommand extends Command
                     }
                     $this->store->store($reading, self::CONSUMER);
                     $queue->ack((int) $envelope->getDeliveryTag());
+                    ++$stored;
                 } catch (\Throwable $e) {
                     $this->logger->error('Telemetry message rejected: {error}', ['error' => $e->getMessage()]);
                     $queue->reject((int) $envelope->getDeliveryTag());
+                    ++$rejected;
                 }
-                ++$handled;
+                $lastActivity = microtime(true);
 
-                return '0' === $limit || $handled < (int) $limit; // false stops consume()
+                return '0' === $limit || $stored + $rejected < (int) $limit; // false stops consume()
             });
         } catch (\AMQPQueueException|\AMQPConnectionException $e) {
-            // Normal end: nothing arrived for --idle seconds (consumer timeout).
-            $this->logger->info('Native consumer stopped: {reason}', ['reason' => $e->getMessage()]);
+            // Normal end only if nothing arrived for --idle seconds (the read timeout). Anything earlier is a real
+            // error: a missing queue (404), refused access, the broker going away mid-run.
+            if (microtime(true) - $lastActivity < (int) $idle - 0.5) {
+                $io->error(sprintf('Consumer failed after %d stored, %d rejected: %s', $stored, $rejected, $e->getMessage()));
+
+                return Command::FAILURE;
+            }
+            $this->logger->info('Native consumer stopped after {idle} s idle', ['idle' => $idle]);
         } finally {
             if ($connection->isConnected()) {
                 $connection->disconnect();
             }
         }
 
-        $io->success(sprintf('%d message(s) handled with prefetch %d.', $handled, (int) $prefetch));
+        $io->success(sprintf('%d stored, %d rejected, with prefetch %d.', $stored, $rejected, (int) $prefetch));
 
-        return Command::SUCCESS;
+        return 0 === $rejected ? Command::SUCCESS : Command::FAILURE;
     }
 }

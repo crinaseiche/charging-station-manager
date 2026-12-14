@@ -127,6 +127,10 @@ framework:
                             binding_keys: [meter.reading]
                             arguments: { x-queue-type: quorum, x-max-length: 10000, x-overflow: reject-publish }
                 retry_strategy: { max_retries: 3, delay: 500, multiplier: 2 }
+                # Own failure queue: failed readings never mix with payment failures in "failed".
+                failure_transport: telemetry_failed
+
+            telemetry_failed: 'doctrine://default?queue_name=telemetry_failed&auto_setup=0'
 
         default_bus: messenger.bus.default
 
@@ -159,3 +163,4 @@ when@test:
                 events_failed: 'in-memory://'
                 unroutable: 'in-memory://'
                 telemetry: 'in-memory://'
+                telemetry_failed: 'in-memory://'

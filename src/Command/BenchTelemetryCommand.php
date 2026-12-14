@@ -34,6 +34,8 @@ final class BenchTelemetryCommand extends Command
 {
     private const array MECHANISMS = ['messenger', 'native'];
 
+    private ?\AMQPQueue $queue = null;
+
     public function __construct(
         private readonly Connection $connection,
         #[Autowire('%env(RABBITMQ_HOST)%')]
@@ -81,6 +83,11 @@ final class BenchTelemetryCommand extends Command
         $console = [\PHP_BINARY, 'bin/console', '--env='.$env];
 
         $queued = $this->countInQueue($console);
+        if (null === $queued) {
+            $io->error('messenger:stats telemetry failed: is RabbitMQ reachable?');
+
+            return Command::FAILURE;
+        }
         if (0 !== $queued) {
             $io->error(sprintf('The telemetry queue already holds %d message(s): consume or purge them first, or the result is wrong.', $queued));
 
@@ -116,7 +123,9 @@ final class BenchTelemetryCommand extends Command
         $deadline = microtime(true) + $timeout;
         $first = null;
         $done = 0;
-        while (microtime(true) < $deadline && $done < $count) {
+        $running = $workers;
+        while (microtime(true) < $deadline && $done < $count && $running > 0) {
+            $running = \count(array_filter($processes, static fn (Process $p): bool => $p->isRunning()));
             $done = $skipStore ? $count - $this->ready() : $this->stored() - $baseline;
             if ($done > 0) {
                 $first ??= microtime(true);
@@ -130,7 +139,10 @@ final class BenchTelemetryCommand extends Command
 
         $label = sprintf('%s, %d worker(s)%s%s', $mechanism, $workers, 'native' === $mechanism ? ', prefetch '.$prefetch : '', $skipStore ? ', no store' : '');
         if ($done < $count) {
-            $io->error(sprintf('%s: timed out with %d of %d stored.', $label, $done, $count));
+            $io->error(sprintf('%s: %s with %d of %d stored.', $label, 0 === $running ? 'all workers exited' : 'timed out', $done, $count));
+            foreach ($processes as $i => $worker) {
+                $io->writeln(sprintf('Worker %d exit code %s: %s', $i + 1, $worker->getExitCode() ?? 'n/a', trim(substr($worker->getErrorOutput().$worker->getOutput(), -500))));
+            }
 
             return Command::FAILURE;
         }
@@ -145,8 +157,6 @@ final class BenchTelemetryCommand extends Command
 
         return \is_string($value) && ctype_digit($value) && (int) $value >= $min && (int) $value <= $max ? (int) $value : null;
     }
-
-    private ?\AMQPQueue $queue = null;
 
     /** READY messages of the telemetry queue (a passive declare returns the count without changing anything). */
     private function ready(): int
@@ -168,14 +178,17 @@ final class BenchTelemetryCommand extends Command
     }
 
     /** @param list<string> $console */
-    private function countInQueue(array $console): int
+    private function countInQueue(array $console): ?int
     {
         $stats = new Process([...$console, 'messenger:stats', 'telemetry', '--format=json']);
         $stats->run();
+        if (!$stats->isSuccessful()) {
+            return null;
+        }
         $decoded = json_decode($stats->getOutput(), true);
 
         return \is_array($decoded) && \is_array($decoded['transports'] ?? null) && \is_array($decoded['transports']['telemetry'] ?? null)
             ? (int) ($decoded['transports']['telemetry']['count'] ?? 0)
-            : 0;
+            : null;
     }
 }

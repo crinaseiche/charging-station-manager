@@ -7,6 +7,7 @@ namespace App\MessageHandler;
 use App\Message\Telemetry\MeterReadingReported;
 use App\Telemetry\MeterReadingStore;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
 /**
  * The Messenger consumer of the telemetry queue (`messenger:consume telemetry`): one basic.get per message.
@@ -23,6 +24,11 @@ final class StoreMeterReadingHandler
 
     public function __invoke(MeterReadingReported $reading): void
     {
-        $this->store->store($reading, self::CONSUMER);
+        try {
+            $this->store->store($reading, self::CONSUMER);
+        } catch (\InvalidArgumentException $e) {
+            // Invalid data stays invalid: skip the retries, straight to telemetry_failed.
+            throw new UnrecoverableMessageHandlingException($e->getMessage(), 0, $e);
+        }
     }
 }

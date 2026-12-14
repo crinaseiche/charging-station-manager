@@ -68,11 +68,12 @@ final class PublishTelemetryCommand extends Command
         }
         $seconds = max(microtime(true) - $started, 0.001);
 
-        $io->success(sprintf('%d published (confirmed), %d rejected, in %.1f s = %.0f publishes/s.', $published, $rejected, $seconds, (int) $count / $seconds));
+        $io->success(sprintf('%d published (confirmed), %d rejected or unconfirmed, in %.1f s = %.0f publishes/s.', $published, $rejected, $seconds, (int) $count / $seconds));
         if (null !== $firstError) {
             $io->warning('First rejection: '.$firstError);
         }
 
-        return Command::SUCCESS;
+        // Non-zero when the broker refused (nack) or did not confirm in time: the producer must slow down or retry.
+        return 0 === $rejected ? Command::SUCCESS : Command::FAILURE;
     }
 }

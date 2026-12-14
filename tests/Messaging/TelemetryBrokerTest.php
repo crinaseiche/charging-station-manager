@@ -127,9 +127,36 @@ final class TelemetryBrokerTest extends KernelTestCase
         $tester = new CommandTester((new Application(self::$kernel ?? self::bootKernel()))->find('app:telemetry:consume-native'));
         self::assertSame(Command::SUCCESS, $tester->execute(['--queue' => $queue, '--prefetch' => '3', '--idle' => '1']));
 
-        self::assertStringContainsString('5 message(s) handled with prefetch 3', $tester->getDisplay());
+        self::assertStringContainsString('5 stored, 0 rejected, with prefetch 3', $tester->getDisplay());
         $dbal = self::getContainer()->get(DbalConnection::class);
         self::assertSame(5, (int) $dbal->fetchOne("SELECT COUNT(*) FROM meter_reading WHERE consumer = 'native'"));
         self::assertSame(0, $connection->countMessagesInQueues(), 'Every message was acknowledged.');
+    }
+
+    public function testTheNativeConsumerRejectsAMalformedMessageAndKeepsGoing(): void
+    {
+        $this->cleanDatabase(self::getContainer()->get(DbalConnection::class));
+        $queue = 'test.'.bin2hex(random_bytes(4)).'.malformed';
+        $connection = $this->connection($queue, ['x-queue-type' => 'quorum']);
+        $connection->publish('{"not": "a reading"}', ['type' => MeterReadingReported::class, 'Content-Type' => 'application/json'], 0, new AmqpStamp('meter.reading'));
+        $this->publish($connection, $this->reading());
+
+        $tester = new CommandTester((new Application(self::$kernel ?? self::bootKernel()))->find('app:telemetry:consume-native'));
+        self::assertSame(Command::FAILURE, $tester->execute(['--queue' => $queue, '--prefetch' => '10', '--idle' => '1']));
+
+        self::assertStringContainsString('1 stored, 1 rejected', $tester->getDisplay());
+        self::assertSame(0, $connection->countMessagesInQueues(), 'The malformed message was rejected, not requeued.');
+    }
+
+    public function testTheNativeConsumerFailsOnAMissingQueueInsteadOfReportingIdle(): void
+    {
+        $this->connection('test.'.bin2hex(random_bytes(4)).'.probe', []); // skips the test without a broker
+
+        $tester = new CommandTester((new Application(self::$kernel ?? self::bootKernel()))->find('app:telemetry:consume-native'));
+        $started = microtime(true);
+        self::assertSame(Command::FAILURE, $tester->execute(['--queue' => 'test.does-not-exist.'.bin2hex(random_bytes(4)), '--idle' => '30']));
+
+        self::assertLessThan(10, microtime(true) - $started, 'It must fail at once, not wait for the idle timeout.');
+        self::assertStringContainsString('Consumer failed', $tester->getDisplay());
     }
 }
