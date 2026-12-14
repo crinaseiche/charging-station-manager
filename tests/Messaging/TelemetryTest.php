@@ -66,9 +66,13 @@ final class TelemetryTest extends KernelTestCase
     {
         $handler = self::getContainer()->get(StoreMeterReadingHandler::class);
 
-        foreach ([[0, 1, '2026-12-14T10:00:00+00:00'], [7, -1, '2026-12-14T10:00:00+00:00'], [7, 1, 'yesterday']] as [$station, $wh, $at]) {
+        $valid = EventId::generate();
+        $cases = [[$valid, 0, 1, '2026-12-14T10:00:00+00:00'], [$valid, 7, -1, '2026-12-14T10:00:00+00:00'], [$valid, 7, 1, 'yesterday'],
+            // the reading id: letters, digits and '-' only, at most 36 characters (the MySQL column)
+            ['not an id!', 7, 1, '2026-12-14T10:00:00+00:00'], [str_repeat('a', 37), 7, 1, '2026-12-14T10:00:00+00:00']];
+        foreach ($cases as [$id, $station, $wh, $at]) {
             try {
-                $handler(new MeterReadingReported(EventId::generate(), $station, $wh, $at));
+                $handler(new MeterReadingReported($id, $station, $wh, $at));
                 self::fail('An invalid reading must not be accepted.');
             } catch (UnrecoverableMessageHandlingException) {
             }

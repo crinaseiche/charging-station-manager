@@ -122,6 +122,12 @@ jobs:
         image: amazon/dynamodb-local:3.3.2
         ports:
           - 8000:8000
+        # Without -f, curl succeeds on any HTTP status (a bare GET gets 400): the Java process is listening.
+        options: >-
+          --health-cmd="curl -s -o /dev/null http://127.0.0.1:8000/"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
     env:
       # Doctrine appends "_test" to the database name in the test environment.
       DATABASE_URL: 'mysql://root:ci_root_password@127.0.0.1:3306/charging_station_manager?serverVersion=8.4.0&charset=utf8mb4'

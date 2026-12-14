@@ -17,7 +17,7 @@ final readonly class ReadingPageView
             new OA\Property(property: 'measuredAt', type: 'string', example: '2026-12-14T09:00:00Z'),
         ], type: 'object'))]
         public array $data,
-        #[OA\Property(description: 'Pass as ?cursor= for the next page; null on the last page.')]
+        #[OA\Property(description: 'Pass as ?cursor= for the next page (it keeps the time range of the first page). null when nothing follows; a cursor may also lead to one last, empty page.')]
         public ?string $nextCursor,
     ) {
     }

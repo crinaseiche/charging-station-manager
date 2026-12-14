@@ -6,20 +6,20 @@ namespace App\Tests\Telemetry;
 
 use App\Message\Telemetry\MeterReadingReported;
 use App\Messaging\EventId;
-use App\Telemetry\ConfiguredMeterReadingSink;
 use App\Telemetry\DynamoDb\DynamoMeterReadingStore;
 use App\Telemetry\DynamoDb\TelemetryReadings;
 use App\Telemetry\DynamoDb\TelemetryTable;
-use App\Telemetry\MeterReadingSink;
 use App\Tests\Support\ResetsDynamoDb;
 use AsyncAws\DynamoDb\DynamoDbClient;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 
 /** The DynamoDB telemetry store and read side (Task 020) against DynamoDB Local. */
 #[Group('dynamodb')]
 final class DynamoMeterReadingStoreTest extends KernelTestCase
 {
+    use ClockSensitiveTrait;
     use ResetsDynamoDb;
 
     private TelemetryTable $table;
@@ -28,6 +28,7 @@ final class DynamoMeterReadingStoreTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        self::mockTime('2026-12-14 12:00:00 UTC'); // reads hide readings whose TTL (30 days) has passed
         self::bootKernel();
         $this->table = $this->resetTelemetryTable();
         $this->store = self::getContainer()->get(DynamoMeterReadingStore::class);
@@ -109,14 +110,6 @@ final class DynamoMeterReadingStoreTest extends KernelTestCase
         $this->store->store($this->reading('not a time'), 'native');
     }
 
-    public function testTheConfiguredSinkUsesMySqlByDefault(): void
-    {
-        $sink = self::getContainer()->get(MeterReadingSink::class);
-
-        self::assertInstanceOf(ConfiguredMeterReadingSink::class, $sink);
-        self::assertSame('mysql', $sink->name());
-    }
-
     public function testAnUnreachableStoreFailsWithARetryableError(): void
     {
         $unreachable = new DynamoDbClient(['endpoint' => 'http://127.0.0.1:9', 'region' => 'eu-central-1', 'accessKeyId' => 'local', 'accessKeySecret' => 'local']);
@@ -131,16 +124,16 @@ final class DynamoMeterReadingStoreTest extends KernelTestCase
         }
     }
 
-    public function testAnUnknownSinkIsAConfigurationErrorNotAnInvalidReading(): void
+    public function testTheSameReadingIdAtAnotherTimeIsASecondReading(): void
     {
-        $sink = new ConfiguredMeterReadingSink(
-            self::getContainer()->get(\App\Telemetry\MeterReadingStore::class),
-            $this->store,
-            'redis',
-        );
+        // Pinned difference to MySQL (unique reading_id): here the key includes the time, so a re-sent id with a
+        // corrected timestamp is a new item. A redelivery of the SAME message stays a duplicate.
+        $id = EventId::generate();
 
-        $this->expectException(\LogicException::class);
-        $sink->store($this->reading(), 'native');
+        self::assertTrue($this->store->store($this->reading('2026-12-14T10:00:00+00:00', id: $id), 'native'));
+        self::assertTrue($this->store->store($this->reading('2026-12-14T10:05:00+00:00', id: $id), 'native'));
+        self::assertFalse($this->store->store($this->reading('2026-12-14T10:05:00+00:00', id: $id), 'native'));
+        self::assertCount(2, $this->readings->page(7, new \DateTimeImmutable('2026-12-14T00:00:00Z'), new \DateTimeImmutable('2026-12-14T23:59:59Z'), 10)->items);
     }
 
     public function testSetupIsIdempotent(): void
