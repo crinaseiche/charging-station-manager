@@ -112,6 +112,34 @@ services:
       retries: 10
       start_period: 30s
 
+  # RabbitMQ message broker (Task 018). Slice A1: runs on its own for the hands-on Management UI lab; the application
+  # does not connect to it yet (A2 does, at rabbitmq:5672 on app-network).
+  #   Management UI:  http://127.0.0.1:15672  (log in with RABBITMQ_DEFAULT_USER / RABBITMQ_DEFAULT_PASS from .env.docker)
+  #   docker compose --env-file .env.docker logs -f rabbitmq      follow the broker log
+  #   docker compose --env-file .env.docker exec rabbitmq rabbitmq-diagnostics status
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    # Fixed on purpose: RabbitMQ keeps its data under its node name (rabbit@<hostname>). With Docker's random
+    # hostname, a recreated container would start with an empty node and the data in the volume would seem lost.
+    hostname: rabbitmq
+    environment:
+      # Creates this user on first start (empty volume). The built-in "guest" user may only log in from inside the
+      # container, so it cannot be used through the published port.
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env.docker}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env.docker}
+    ports:
+      # Only the Management UI is published, on 127.0.0.1. AMQP (5672) stays inside app-network.
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [app-network]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
   # ---------------------------------------------------------------------------------------------------------------
   # QA environment (profile "qa", Task 015): a second, disposable copy of the application for the QA agent.
   # It never starts with a plain `up`; name the services (see README, "QA environment"). It shares NOTHING with
@@ -252,3 +280,4 @@ networks:
 
 volumes:
   db_data:
+  rabbitmq_data:

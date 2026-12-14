@@ -24,10 +24,11 @@ Backend application for managing charging stations, charging sessions, payments 
 | `db`    | `mysql:8.4` | `127.0.0.1:3307` (bound to 127.0.0.1) |
 | `worker` | same Dockerfile as `php`, runs `messenger:consume async` | none |
 | `scheduler` | same Dockerfile as `php`, runs `messenger:consume scheduler_default` | none |
+| `rabbitmq` | `rabbitmq:4.4-management-alpine` | Management UI `http://localhost:15672` (bound to 127.0.0.1); AMQP 5672 internal only |
 
-All services share the `app-network` Docker network and reach each other by service name (`php`, `db`).
+All services share the `app-network` Docker network and reach each other by service name (`php`, `db`, `rabbitmq`).
 Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
-Database files live in the named volume `db_data`, which survives container recreation.
+Database files live in the named volume `db_data`, RabbitMQ's in `rabbitmq_data`; both survive container recreation.
 All services except `scheduler` have a health check, and startup order is enforced: `db` → `php` → `nginx`; `worker` and `scheduler` wait for `db`.
 
 ## Configuration
@@ -224,6 +225,21 @@ docker compose --env-file .env.docker exec php php bin/console app:sessions:flag
 ```
 
 Simulated payment outcomes depend on the station's **serial number**: a serial containing `PAY-FLAKY` fails twice then succeeds, `PAY-DECLINE` is declined, `PAY-DOWN` exhausts the retries and lands in the failure transport (replay it with `messenger:failed:retry`); every other serial succeeds. Details, real log excerpts and recovery steps: [docs/learning/messenger-and-payments.md](docs/learning/messenger-and-payments.md) and [docs/learning/console-and-scheduler.md](docs/learning/console-and-scheduler.md). After a deployment or `cache:clear`, restart the worker and the scheduler (a long-running process can crash when the compiled container it loaded is replaced; Docker restarts it automatically).
+
+## RabbitMQ (Task 018)
+
+A RabbitMQ broker with its Management UI. In slice A1 the application does not use it yet; it is there for the hands-on lab in [docs/learning/rabbitmq-and-event-driven.md](docs/learning/rabbitmq-and-event-driven.md). It needs `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` in `.env.docker` (see `.env.docker.example`); without them **every** `docker compose` command fails, because Compose checks the whole file.
+
+```bash
+docker compose --env-file .env.docker up -d --wait rabbitmq                                 # start
+# Management UI: http://localhost:15672 (log in with RABBITMQ_DEFAULT_USER / RABBITMQ_DEFAULT_PASS)
+docker compose --env-file .env.docker logs -f rabbitmq                                     # broker log
+docker compose --env-file .env.docker exec rabbitmq rabbitmq-diagnostics status            # node, version, listeners
+docker compose --env-file .env.docker exec rabbitmq rabbitmqctl list_queues name messages  # queues and depth
+docker compose --env-file .env.docker restart rabbitmq                                     # broker restart (lab)
+```
+
+The login user is created only on the first start, with an empty `rabbitmq_data` volume; changing the variables later does not change it (change the user in the UI instead). Do not remove the volume (`down -v`): it holds the broker's definitions and messages.
 
 ## QA environment (optional, Task 015)
 

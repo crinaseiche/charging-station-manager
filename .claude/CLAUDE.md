@@ -119,3 +119,22 @@ development learning environment.
 - Do not assume requirements that have not been provided.
 - Ask for clarification when important decisions are ambiguous.
 - Report failures and incomplete work explicitly.
+
+## Learning and Communication Guidelines
+
+The conversation is a guided, hands-on learning experience; full technical detail belongs in the docs (specs, ADRs, plans), not in chat.
+
+Explain each proposed change in this order:
+1. **Current implementation:** how it works today (relevant classes, methods, config, tables).
+2. **Problem or objective:** what we solve or add; separate existing problems from learning objectives.
+3. **Proposed change:** what is added, modified or removed, and what stays unchanged.
+4. **How it works:** the new flow step by step, with a concrete example from this application.
+5. **Why:** benefits, limitations, relevant alternatives.
+6. **Verification:** how I can test and observe it myself.
+
+- One concept or architectural change at a time; wait for my confirmation before the next.
+- Concise and focused: no large tables, repetition or multi-concept explanations.
+- Do not assume RabbitMQ or distributed-systems terminology: define each new term (what it is, what problem it solves, how it applies here) when it first becomes relevant.
+- Use simple before/after examples or small diagrams.
+- Clearly separate existing from proposed functionality, and what the broker provides natively, what Symfony handles and what we implement.
+- In practical exercises, say exactly what to do, where, what to observe and why.
