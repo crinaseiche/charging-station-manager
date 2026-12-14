@@ -191,6 +191,45 @@ services:
       retries: 10
       start_period: 30s
 
+  # DynamoDB Local (Task 020): Amazon's local emulator of the DynamoDB API (a Java program over SQLite), for learning
+  # only. No AWS account, no costs; it accepts any credentials. php reaches it at http://dynamodb:8000.
+  # Published on 127.0.0.1:8000 for NoSQL Workbench or the AWS CLI (--endpoint-url http://127.0.0.1:8000).
+  # -sharedDb: one database for every credential/region (otherwise each access key gets its own, invisible to others).
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "./data"]
+    working_dir: /home/dynamodblocal
+    depends_on:
+      dynamodb-volume-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${DYNAMODB_PORT:-8000}:8000"
+    volumes:
+      - dynamodb_data:/home/dynamodblocal/data
+    networks: [app-network]
+    # Any HTTP answer means the Java process is listening (a bare GET is answered with 400; no answer prints 000).
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)\" != 000"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # One-shot: a new named volume belongs to root, but DynamoDB Local runs as uid 1000 and could not create its
+  # database file ("unable to open database file"). This hands the volume to that user, then exits. Root only for this
+  # chown, without network; the emulator itself stays non-root.
+  dynamodb-volume-init:
+    image: amazon/dynamodb-local:3.3.2
+    user: "0:0"
+    entrypoint: ["chown", "1000:1000", "/home/dynamodblocal/data"]
+    network_mode: none
+    # Root, but only two capabilities: CHOWN, and DAC_READ_SEARCH to enter /home/dynamodblocal (owned by uid 1000).
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    read_only: true
+    volumes:
+      - dynamodb_data:/home/dynamodblocal/data
+
   # ---------------------------------------------------------------------------------------------------------------
   # QA environment (profile "qa", Task 015): a second, disposable copy of the application for the QA agent.
   # It never starts with a plain `up`; name the services (see README, "QA environment"). It shares NOTHING with
@@ -233,6 +272,7 @@ services:
       RABBITMQ_HOST: rabbitmq-qa
       RABBITMQ_USER: qa
       RABBITMQ_PASSWORD: qa_dev_password
+      DYNAMODB_ENDPOINT: http://dynamodb-qa:8000
     # Only what the application needs to run, read-only. NOT the whole repository: it contains .env.local, .env.docker
     # and .git, which the QA containers (and anything that can run PHP in them) must never see.
     volumes:
@@ -323,6 +363,20 @@ services:
       retries: 10
       start_period: 30s
 
+  # QA DynamoDB Local (Task 020): in memory, so stopping it resets it (run app:dynamodb:setup in php-qa afterwards).
+  dynamodb-qa:
+    profiles: [qa]
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    working_dir: /home/dynamodblocal
+    networks: [qa-net]
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)\" != 000"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
   # The QA outbox relay and ONE consumer for both event queues (QA needs correctness, not throughput).
   relay-qa:
     <<: *qa-worker
@@ -381,3 +435,4 @@ networks:
 volumes:
   db_data:
   rabbitmq_data:
+  dynamodb_data:

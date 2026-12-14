@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Message\Telemetry\MeterReadingReported;
-use App\Telemetry\MeterReadingStore;
+use App\Telemetry\MeterReadingSink;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -36,7 +36,7 @@ final class ConsumeTelemetryNativeCommand extends Command
     public const string QUEUE = 'telemetry.meter-readings';
 
     public function __construct(
-        private readonly MeterReadingStore $store,
+        private readonly MeterReadingSink $store,
         #[Autowire(service: 'messenger.transport.symfony_serializer')]
         private readonly SerializerInterface $serializer,
         private readonly LoggerInterface $logger,

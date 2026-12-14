@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Telemetry\ConfiguredMeterReadingSink;
+use App\Telemetry\DynamoDb\TelemetryTable;
+use AsyncAws\DynamoDb\DynamoDbClient;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -23,6 +26,8 @@ use Symfony\Component\Process\Process;
  * Workers are child processes of this command (same container, same environment), started with the same --env.
  * Run it with --env=prod so neither mechanism pays for dev logging.
  *
+ * --sink=dynamodb (Task 020): the workers store in DynamoDB Local (TELEMETRY_SINK); progress is the number of
+ * readings in the partitions of the synthetic stations (one Select=COUNT Query per station, polled every 250 ms).
  * --skip-store: the workers acknowledge without writing to MySQL (TELEMETRY_SKIP_STORE=1), and progress is the
  * queue's READY count (passive declare). That isolates the broker side. Caveat: up to workers x prefetch messages
  * may still be unacknowledged when READY reaches 0.
@@ -33,11 +38,15 @@ use Symfony\Component\Process\Process;
 final class BenchTelemetryCommand extends Command
 {
     private const array MECHANISMS = ['messenger', 'native'];
+    /** The publisher's default --stations: readings go to stations 1..10. */
+    private const int PUBLISH_STATIONS = 10;
 
     private ?\AMQPQueue $queue = null;
 
     public function __construct(
         private readonly Connection $connection,
+        private readonly DynamoDbClient $dynamoDb,
+        private readonly TelemetryTable $table,
         #[Autowire('%env(RABBITMQ_HOST)%')]
         private readonly string $host,
         #[Autowire('%env(int:RABBITMQ_PORT)%')]
@@ -58,7 +67,8 @@ final class BenchTelemetryCommand extends Command
             ->addOption('prefetch', null, InputOption::VALUE_REQUIRED, 'Prefetch per native consumer (1-1000; ignored for messenger)', '10')
             ->addOption('count', null, InputOption::VALUE_REQUIRED, 'Readings (1-9000, below the queue limit)', '5000')
             ->addOption('timeout', null, InputOption::VALUE_REQUIRED, 'Give up after this many seconds (1-1800)', '300')
-            ->addOption('skip-store', null, InputOption::VALUE_NONE, 'Workers ack without storing; measure the broker side only');
+            ->addOption('skip-store', null, InputOption::VALUE_NONE, 'Workers ack without storing; measure the broker side only')
+            ->addOption('sink', null, InputOption::VALUE_REQUIRED, 'Where workers store: mysql or dynamodb', 'mysql');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -71,6 +81,12 @@ final class BenchTelemetryCommand extends Command
         $timeout = $this->intOption($input, 'timeout', 1, 1800);
         if (null === $workers || null === $prefetch || null === $count || null === $timeout) {
             $io->error('--workers 1-16, --prefetch 1-1000, --count 1-9000, --timeout 1-1800.');
+
+            return Command::INVALID;
+        }
+        $sink = $input->getOption('sink');
+        if (!\in_array($sink, ConfiguredMeterReadingSink::SINKS, true) || ($input->getOption('skip-store') && 'mysql' !== $sink)) {
+            $io->error('--sink must be mysql or dynamodb; --skip-store only applies to mysql.');
 
             return Command::INVALID;
         }
@@ -94,7 +110,7 @@ final class BenchTelemetryCommand extends Command
             return Command::FAILURE;
         }
 
-        $publish = new Process([...$console, 'app:telemetry:publish', '--count='.$count]);
+        $publish = new Process([...$console, 'app:telemetry:publish', '--count='.$count, '--stations='.self::PUBLISH_STATIONS]);
         $publish->setTimeout($timeout)->mustRun();
         $io->writeln(trim($publish->getOutput()));
 
@@ -108,14 +124,14 @@ final class BenchTelemetryCommand extends Command
         }
 
         $skipStore = (bool) $input->getOption('skip-store');
-        $baseline = $skipStore ? 0 : $this->stored();
+        $baseline = $skipStore ? 0 : $this->stored($sink);
         $workerCommand = 'native' === $mechanism
             ? [...$console, 'app:telemetry:consume-native', '--prefetch='.$prefetch, '--idle=5']
             : [...$console, 'messenger:consume', 'telemetry', '--time-limit='.$timeout];
         /** @var list<Process> $processes */
         $processes = [];
         for ($i = 0; $i < $workers; ++$i) {
-            $worker = new Process($workerCommand, null, ['TELEMETRY_SKIP_STORE' => $skipStore ? '1' : '0']);
+            $worker = new Process($workerCommand, null, ['TELEMETRY_SKIP_STORE' => $skipStore ? '1' : '0', 'TELEMETRY_SINK' => $sink]);
             $worker->setTimeout($timeout + 10)->start();
             $processes[] = $worker;
         }
@@ -126,18 +142,18 @@ final class BenchTelemetryCommand extends Command
         $running = $workers;
         while (microtime(true) < $deadline && $done < $count && $running > 0) {
             $running = \count(array_filter($processes, static fn (Process $p): bool => $p->isRunning()));
-            $done = $skipStore ? $count - $this->ready() : $this->stored() - $baseline;
+            $done = $skipStore ? $count - $this->ready() : $this->stored($sink) - $baseline;
             if ($done > 0) {
                 $first ??= microtime(true);
             }
-            usleep(50_000);
+            usleep('mysql' === $sink ? 50_000 : 250_000);
         }
         $elapsed = null === $first ? 0.0 : microtime(true) - $first;
         foreach ($processes as $worker) {
             $worker->stop(5);
         }
 
-        $label = sprintf('%s, %d worker(s)%s%s', $mechanism, $workers, 'native' === $mechanism ? ', prefetch '.$prefetch : '', $skipStore ? ', no store' : '');
+        $label = sprintf('%s, %d worker(s)%s%s', $mechanism, $workers, 'native' === $mechanism ? ', prefetch '.$prefetch : '', $skipStore ? ', no store' : ', sink '.$sink);
         if ($done < $count) {
             $io->error(sprintf('%s: %s with %d of %d stored.', $label, 0 === $running ? 'all workers exited' : 'timed out', $done, $count));
             foreach ($processes as $i => $worker) {
@@ -172,9 +188,27 @@ final class BenchTelemetryCommand extends Command
         return $this->queue->declareQueue();
     }
 
-    private function stored(): int
+    private function stored(string $sink): int
     {
-        return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM meter_reading');
+        if ('mysql' === $sink) {
+            return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM meter_reading');
+        }
+        $total = 0;
+        for ($station = 1; $station <= self::PUBLISH_STATIONS; ++$station) {
+            $input = [
+                'TableName' => $this->table->name(),
+                'KeyConditionExpression' => 'PK = :pk AND begins_with(SK, :r)',
+                'ExpressionAttributeValues' => [':pk' => ['S' => TelemetryTable::stationKey($station)], ':r' => ['S' => 'READING#']],
+                'Select' => 'COUNT',
+            ];
+            do {
+                $result = $this->dynamoDb->query($input);
+                $total += (int) $result->getCount();
+                $input['ExclusiveStartKey'] = $result->getLastEvaluatedKey();
+            } while ([] !== $input['ExclusiveStartKey']);
+        }
+
+        return $total;
     }
 
     /** @param list<string> $console */

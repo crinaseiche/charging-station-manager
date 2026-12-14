@@ -26,7 +26,8 @@ Windows browser ──► 127.0.0.1:8080 ─► nginx ──FastCGI php:9000─�
 DBeaver ─────────► 127.0.0.1:3307 ─────────────────────────────────────────►
 Windows browser ──► 127.0.0.1:15672 ─► rabbitmq (Management UI; AMQP rabbitmq:5672 inside app-network only)
 relay ─(outbox rows in db)─► rabbitmq ─► events-analytics, events-notifications ─► db
-app:telemetry:publish ─► rabbitmq (telemetry) ─► messenger:consume telemetry | app:telemetry:consume-native ─► db   (on demand, no service)
+app:telemetry:publish ─► rabbitmq (telemetry) ─► messenger:consume telemetry | app:telemetry:consume-native ─► db or dynamodb (TELEMETRY_SINK; on demand, no service)
+API /stations/{id}/readings ─► dynamodb:8000 (DynamoDB Local; 127.0.0.1:8000 for NoSQL Workbench)
 ```
 | Service | Image | Notes |
 |---|---|---|
@@ -38,6 +39,7 @@ app:telemetry:publish ─► rabbitmq (telemetry) ─► messenger:consume telem
 | `rabbitmq` | `rabbitmq:4.4-management-alpine` | message broker, data in named volume `rabbitmq_data`, fixed hostname (node `rabbit@rabbitmq`) |
 | `relay` | same image as `php` | declares the AMQP topology, then `messenger:consume outbox` (publishes events with confirms); exactly one instance ([ADR-0015](decisions/0015-rabbitmq-with-outbox-relay.md)) |
 | `events-analytics`, `events-notifications` | same image as `php` | `messenger:consume events_analytics` / `events_notifications`; scalable (`--scale`) |
+| `dynamodb` | `amazon/dynamodb-local:3.3.2` | DynamoDB API emulator (Java + SQLite), volume `dynamodb_data` (owned by uid 1000 via the one-shot `dynamodb-volume-init`); table `csm-telemetry` ([ADR-0017](decisions/0017-dynamodb-for-telemetry.md)) |
 
 One bridge network `app-network` (services reach each other by name). Ports are published on `127.0.0.1` only. Startup order via health checks: `db` → `php` → `nginx`. See [ADR-0001](decisions/0001-docker-development-environment.md).
 
@@ -51,7 +53,7 @@ src/Controller/Api/V1, src/Api      REST API controllers (stations: attributes, 
 src/Service, src/Report             station, session and payment services, cost calculator, stale detector, reporting read model
 src/Security, src/Payment           API tokens, station voter, security handlers; payment provider interface and simulation
 src/Message/Event, src/Messaging    integration events (`SessionCompleted`), event id, inbox, projection, simulated notifications
-src/Message/Telemetry, src/Telemetry   meter readings and their idempotent store (Task 019)
+src/Message/Telemetry, src/Telemetry   meter readings, sinks (MySQL, DynamoDB in src/Telemetry/DynamoDb) (Tasks 019, 020)
 src/Message, MessageHandler, Event, EventListener, EventSubscriber, Command, Schedule.php   async and scheduled work, events, console commands
 templates/, assets/styles/          Twig templates and the CSS file
 migrations/                         Doctrine migrations
@@ -62,7 +64,7 @@ docs/                               this documentation; docs/learning/ = intervi
 ```
 
 ## QA environment
-Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `php-qa` and `worker-qa` (an allowlist of source directories read-only, no `.env.local`, `.env.docker` or `.git`; tmpfs `var/`), `rabbitmq-qa` (in memory) with `relay-qa` and `events-qa`, `nginx-qa` (`127.0.0.1:8081`) on the internal network `csm-qa-net` without internet, host or development services. The browser QA agent (`.mcp.json`, `.claude/agents/qa-tester.md`) joins that network only. See [docs/qa/README.md](qa/README.md) and [Task 015](features/015-qa-infrastructure.md).
+Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `php-qa` and `worker-qa` (an allowlist of source directories read-only, no `.env.local`, `.env.docker` or `.git`; tmpfs `var/`), `rabbitmq-qa` (in memory) with `relay-qa` and `events-qa`, `dynamodb-qa` (in memory), `nginx-qa` (`127.0.0.1:8081`) on the internal network `csm-qa-net` without internet, host or development services. The browser QA agent (`.mcp.json`, `.claude/agents/qa-tester.md`) joins that network only. See [docs/qa/README.md](qa/README.md) and [Task 015](features/015-qa-infrastructure.md).
 
 ## Configuration
 `.env.docker` (ignored) feeds Compose; Compose builds `DATABASE_URL` and injects it into `php`, overriding the placeholder in `.env`. `.env.local` (ignored) holds `APP_SECRET`. Details: [ADR-0002](decisions/0002-environment-configuration-and-credentials.md).
@@ -70,7 +72,7 @@ Optional Compose profile `qa` (Task 015): `db-qa` (own MySQL, data in memory), `
 ## Data model
 Table `charging_station` (entity `App\Entity\ChargingStation`): `id`, `name`, `serial_number` (**unique**), `address`, `max_power_kw` (double), `status` (varchar: `active|inactive|maintenance`, enum `StationStatus`), `created_at`, `updated_at`. All columns `NOT NULL`.
 Table `charging_session` (`ChargingSession`): `id`, `station_id` (foreign key to `charging_station`, `ON DELETE RESTRICT`), `status` (`active|completed`), `started_at`, `ended_at`, `meter_start_wh`, `meter_stop_wh`, `price_cents_per_kwh` and `currency` (tariff snapshot), `cost_cents` (integer cents), `version` (optimistic lock). Indexes `(station_id, status)`, `(started_at)`, `(status, stale_flagged_at, started_at)` for the stale detector and the covering report index `(status, ended_at, currency, station_id, cost_cents, meter_start_wh, meter_stop_wh, energy_wh)` (`energy_wh` since [Task 017](features/017-report-reads-energy-wh.md)). See [ADR-0009](decisions/0009-charging-sessions.md).
-Also: `payment` (one per session, unique `session_id` and `idempotency_key`, status `pending|succeeded|declined|failed`, attempts), `invoice` (one per payment, number `INV-nnnnnn`), `app_user` (e-mail, roles, password hash), `api_token` (SHA-256 hash, expiry), `messenger_messages` (queues `payments`, `failed`, `outbox`, `events_failed`), `processed_event` (consumer inbox, key `(consumer, event_id)`), `station_daily_energy` (analytics projection, unique `(station_id, day, currency)`), `notification_log` (simulated receipts, unique `event_id`), `meter_reading` (telemetry experiment, unique `reading_id`). `charging_session` also has `stale_flagged_at` and `energy_wh` (nullable, filled for old rows by a backfill command) ([ADR-0012](decisions/0012-stale-session-detection-and-scheduler.md), [ADR-0013](decisions/0013-reporting-and-database-performance.md), [ADR-0014](decisions/0014-backward-compatibility-strategy.md)).
+Also: `payment` (one per session, unique `session_id` and `idempotency_key`, status `pending|succeeded|declined|failed`, attempts), `invoice` (one per payment, number `INV-nnnnnn`), `app_user` (e-mail, roles, password hash), `api_token` (SHA-256 hash, expiry), `messenger_messages` (queues `payments`, `failed`, `outbox`, `events_failed`), `processed_event` (consumer inbox, key `(consumer, event_id)`), `station_daily_energy` (analytics projection, unique `(station_id, day, currency)`), `notification_log` (simulated receipts, unique `event_id`), `meter_reading` (telemetry experiment, unique `reading_id`). DynamoDB table `csm-telemetry` (Task 020): `PK`/`SK` (reading and latest items per station), GSI1 by day (4 shards), TTL `expiresAt`. `charging_session` also has `stale_flagged_at` and `energy_wh` (nullable, filled for old rows by a backfill command) ([ADR-0012](decisions/0012-stale-session-detection-and-scheduler.md), [ADR-0013](decisions/0013-reporting-and-database-performance.md), [ADR-0014](decisions/0014-backward-compatibility-strategy.md)).
 **Occupancy** (`available|charging|unavailable`, enum `StationOccupancy`) is derived from the station status and its active session, never stored ([012](features/012-station-occupancy.md)).
 Validation lives on the entity (not blank, length, positive power, unique serial). `updated_at` is refreshed by a `PreUpdate` callback. See [ADR-0003](decisions/0003-charging-station-data-model.md), [ADR-0004](decisions/0004-timestamps-with-lifecycle-callbacks.md), [ADR-0005](decisions/0005-ignore-messenger-table-in-schema-diff.md) (superseded by ADR-0010).
 

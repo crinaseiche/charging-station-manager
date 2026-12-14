@@ -27,10 +27,11 @@ Backend application for managing charging stations, charging sessions, payments 
 | `rabbitmq` | `rabbitmq:4.4-management-alpine` | Management UI `http://localhost:15672` (bound to 127.0.0.1); AMQP 5672 internal only |
 | `relay` | same Dockerfile as `php`, runs `messenger:consume outbox` (publishes events to RabbitMQ) | none |
 | `events-analytics`, `events-notifications` | same Dockerfile as `php`, consume one RabbitMQ queue each | none |
+| `dynamodb` | `amazon/dynamodb-local:3.3.2` (DynamoDB emulator, no AWS account) | `http://127.0.0.1:8000` for NoSQL Workbench / AWS CLI |
 
 All services share the `app-network` Docker network and reach each other by service name (`php`, `db`, `rabbitmq`).
 Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
-Database files live in the named volume `db_data`, RabbitMQ's in `rabbitmq_data`; both survive container recreation.
+Database files live in the named volume `db_data`, RabbitMQ's in `rabbitmq_data`, DynamoDB Local's in `dynamodb_data`; all survive container recreation.
 All services except `scheduler` have a health check, and startup order is enforced: `db` → `php` → `nginx`; `worker` and `scheduler` wait for `db`.
 
 ## Configuration
@@ -262,6 +263,23 @@ Notification outcomes depend on the station serial: `NOTIFY-FLAKY` fails twice t
 
 The login user is created only on the first start, with an empty `rabbitmq_data` volume; changing the variables later does not change it (change the user in the UI instead). Do not remove the volume (`down -v`): it holds the broker's definitions and messages.
 
+## DynamoDB Local (Task 020)
+
+Meter readings can be stored in DynamoDB instead of MySQL; business data stays in MySQL. Everything is local: the keys in `.env` are dummies that DynamoDB Local accepts, nothing talks to AWS. Design and results: [Task 020](docs/features/020-dynamodb-telemetry-store.md), [ADR-0017](docs/decisions/0017-dynamodb-for-telemetry.md).
+
+```bash
+docker compose --env-file .env.docker up -d --wait dynamodb
+docker compose --env-file .env.docker exec php php bin/console app:dynamodb:setup            # create the table (idempotent)
+# Store readings in DynamoDB: publish, then consume with the DynamoDB sink
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=200
+docker compose --env-file .env.docker exec -e TELEMETRY_SINK=dynamodb php php bin/console app:telemetry:consume-native --idle=3
+# Read them (API, needs a token): GET /api/v1/stations/{id}/readings?limit=20 and .../readings/latest?consistent=true
+# Experiments (each on its own lab-* table): query-vs-scan, batch, consistency, concurrency, hot-partition, ttl, pagination
+docker compose --env-file .env.docker exec php php bin/console app:dynamodb:lab query-vs-scan
+```
+
+With the AWS CLI on Windows (optional): `aws dynamodb scan --table-name csm-telemetry --endpoint-url http://127.0.0.1:8000 --region eu-central-1` with any dummy keys. The readings API needs stations that exist in MySQL; the publisher spreads readings over station ids 1–10.
+
 ## QA environment (optional, Task 015)
 
 A disposable second copy of the application for the browser QA agent ([docs/qa/README.md](docs/qa/README.md)). It shares nothing with development except the source code (an allowlist of directories, mounted read-only) and never starts with a plain `up`. Every command names the QA services; **never use `down`, `rm` or `-v` with `--profile qa`**, because the profile adds to the default services and would stop the development stack too.
@@ -273,6 +291,9 @@ docker compose --env-file .env.docker --profile qa exec php-qa php bin/console d
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dev-users:create
 # Event workflow in QA (in-memory RabbitMQ, after the migrations)
 docker compose --env-file .env.docker --profile qa up -d --wait rabbitmq-qa relay-qa events-qa
+# DynamoDB in QA (in memory: create the table again after each start)
+docker compose --env-file .env.docker --profile qa up -d --wait dynamodb-qa
+docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dynamodb:setup
 
 # Reset to an empty database: db-qa keeps its data in memory, so restarting it wipes it. Then migrate and create users again.
 docker compose --env-file .env.docker --profile qa restart db-qa
@@ -280,7 +301,7 @@ docker compose --env-file .env.docker --profile qa restart db-qa
 docker compose --env-file .env.docker --profile qa restart nginx-qa
 
 # Stop (nothing is deleted except the in-memory data)
-docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa
+docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa dynamodb-qa
 ```
 
 - `--profile qa` switches the QA services on; naming them makes sure only they are touched.

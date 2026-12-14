@@ -35,5 +35,17 @@ services:
     App\:
         resource: '../src/'
 
+    # DynamoDB client (Task 020), pointed at DynamoDB Local. Requests are lazy: they run on resolve() or first read.
+    AsyncAws\DynamoDb\DynamoDbClient:
+        arguments:
+            $configuration:
+                endpoint: '%env(DYNAMODB_ENDPOINT)%'
+                region: '%env(DYNAMODB_REGION)%'
+                accessKeyId: '%env(DYNAMODB_ACCESS_KEY_ID)%'
+                accessKeySecret: '%env(DYNAMODB_SECRET_ACCESS_KEY)%'
+            # No logger on purpose: AsyncAws logs every HTTP 400 as an ERROR, including expected outcomes (a failed
+            # condition = duplicate reading, "table does not exist" while checking). Real failures are thrown instead.
+            $logger: ~
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
