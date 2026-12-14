@@ -26,11 +26,12 @@ Who does what: **Redis** stores keys with TTL and executes commands atomically. 
 3. **Shared limit.** `app:redis:lab rate-limit --workers=8`: 8 processes = 8 app instances, limit 50.
 4. **Atomicity.** `app:redis:lab atomic --workers=8`: GET+SET vs `INCR` vs a lock.
 5. **Inspect.** `exec redis redis-cli` then `INFO keyspace`, `TTL <key>`, `CONFIG GET maxmemory-policy`, `MONITOR` (shows every command; stop with Ctrl-C).
-6. **Outage.** `stop redis`, call the report API with a token: it should still answer (fail open; the report comes from MySQL), with no `X-RateLimit-*` headers. `start redis`. Verified so far by tests against a closed port (`ApiRateLimitFailOpenTest`, `CachedSessionReportsTest`), not yet by stopping the container: this is your exercise.
+6. **Outage.** `stop redis`, call the report API with a token: it should still answer (fail open; the report comes from MySQL), with no `X-RateLimit-*` headers. `start redis`. Verified by the agent on the dev stack (feature doc, Verification): all calls 200 during the outage, limits back afterwards. Observe in `logs events-analytics`: a warning per event during the outage, a clean invalidation on the first event after `start`. Then `redis-cli --scan --pattern "*session-report.*"`: a report cached before the outage may survive it, stale until its TTL.
 
 ## Behaviour worth knowing (verified here)
 - Symfony's login throttling peeks at its limiter on **every** authentication of the firewall, bearer tokens included. With a lock (the default once symfony/lock is installed), a Redis outage made every API call a 500 (found by a test); `lock_factory: null` keeps it lock-free, as before.
 - Default phpredis timeouts are 30 s (connect) and 60 s (read): a hanging Redis held a request 30.03 s, with `?timeout=1&read_timeout=1` 1.00 s. Fail-open is only as fast as the timeout.
+- A long-running worker that lost Redis during an outage kept failing ("went away") after Redis came back: a failed reconnect leaves the phpredis object dead. The connection service is reset after each message (`kernel.reset`), so the next message reconnects.
 - Long-running workers keep the code they started with: the new invalidation handler ran only after `restart events-analytics`. Deploys must restart workers (`messenger:stop-workers`).
 - Tag sets of `RedisTagAwareAdapter` have no TTL: the eviction policy must be `noeviction` or `volatile-*` (an `allkeys-*` policy could evict a tag set and break invalidation).
 - Tests use Redis database 1 so they never touch development data (database 0).

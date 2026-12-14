@@ -53,7 +53,7 @@ src/Entity, Enum, Repository        domain persistence layer
 src/Controller, src/Form, src/Web   web UI for charging stations (see Web interface); src/Web reads the lists' query strings forgivingly
 src/Controller/Api/V1, src/Api      REST API controllers (stations: attributes, sessions: YAML routes) and DTOs
 src/Service, src/Report             station, session and payment services, cost calculator, stale detector, reporting read model (+ Redis cache-aside)
-src/RateLimit, EventListener/ApiRateLimitListener   per-user API limit and fail-open login throttling on Redis (Task 021)
+EventListener/ApiRateLimitListener   per-user API limit on Redis, fails open; login throttling shares the Redis state (Task 021)
 src/Security, src/Payment           API tokens, station voter, security handlers; payment provider interface and simulation
 src/Message/Event, src/Messaging    integration events (`SessionCompleted`), event id, inbox, projection, simulated notifications
 src/Message/Telemetry, src/Telemetry   meter readings, sinks (MySQL, DynamoDB in src/Telemetry/DynamoDb) (Tasks 019, 020)
