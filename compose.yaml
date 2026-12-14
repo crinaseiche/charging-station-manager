@@ -223,9 +223,9 @@ services:
     user: "0:0"
     entrypoint: ["chown", "1000:1000", "/home/dynamodblocal/data"]
     network_mode: none
-    # Root, but only the one capability chown needs, and a read-only root filesystem.
+    # Root, but only two capabilities: CHOWN, and DAC_READ_SEARCH to enter /home/dynamodblocal (owned by uid 1000).
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
     read_only: true
     volumes:
       - dynamodb_data:/home/dynamodblocal/data
