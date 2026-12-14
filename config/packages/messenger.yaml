@@ -19,6 +19,21 @@ framework:
                     delay: 1000
                     multiplier: 2
             failed: 'doctrine://default?queue_name=failed&auto_setup=0'
+
+            # RabbitMQ (Task 018, ADR-0015). Layers: the RabbitMQ server, the ext-amqp PHP extension (AMQP protocol),
+            # and symfony/amqp-messenger (this transport type). Nothing is routed here yet; the relay will send to it.
+            # The DSN is built from separate variables (Compose sets them from .env.docker; .env has defaults):
+            # urlencode makes credentials with @ : / % # safe inside the URL (Symfony decodes them again), and
+            # %%2f is the vhost "/" URL-encoded, with the % doubled because a single % starts a parameter here.
+            events:
+                dsn: 'amqp://%env(urlencode:RABBITMQ_USER)%:%env(urlencode:RABBITMQ_PASSWORD)%@%env(RABBITMQ_HOST)%:%env(RABBITMQ_PORT)%/%%2f/charging.events'
+                options:
+                    exchange:
+                        name: charging.events
+                        type: topic
+                    # Send-only for now: without this, Symfony would declare a queue named after the exchange.
+                    # The consumer queues are added in a later step.
+                    queues: []
             # sync: 'sync://'
 
         default_bus: messenger.bus.default
@@ -39,3 +54,4 @@ when@test:
             transports:
                 # Tests never need a worker: messages stay in memory and the test decides when to handle them.
                 async: 'in-memory://'
+                events: 'in-memory://'

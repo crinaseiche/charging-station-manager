@@ -36,7 +36,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.5'
-          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv
+          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv, amqp
           tools: composer:v2
           coverage: none
           ini-values: date.timezone=UTC, memory_limit=1G
@@ -116,7 +116,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.5'
-          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv
+          extensions: intl, pdo_mysql, zip, mbstring, ctype, iconv, amqp
           tools: composer:v2
           coverage: none
           ini-values: date.timezone=UTC, memory_limit=1G

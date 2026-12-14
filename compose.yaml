@@ -12,6 +12,9 @@ services:
       # Real environment variables override .env files in Symfony, so the database
       # settings live in one place (.env.docker) and are not duplicated in .env.local.
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
@@ -41,6 +44,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
@@ -68,6 +74,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
