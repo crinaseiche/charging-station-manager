@@ -103,9 +103,29 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      # Real broker for the tests in group "amqp" (tests/Messaging/RabbitMqBrokerTest.php). Every other test uses
+      # in-memory transports. RabbitMQ refuses the default "guest" user over the network, hence a throwaway user.
+      rabbitmq:
+        image: rabbitmq:4.4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ci
+          RABBITMQ_DEFAULT_PASS: ci_rabbit_password
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q ping"
+          --health-interval=10s
+          --health-timeout=10s
+          --health-retries=10
     env:
       # Doctrine appends "_test" to the database name in the test environment.
       DATABASE_URL: 'mysql://root:ci_root_password@127.0.0.1:3306/charging_station_manager?serverVersion=8.4.0&charset=utf8mb4'
+      RABBITMQ_HOST: 127.0.0.1
+      RABBITMQ_PORT: '5672'
+      RABBITMQ_USER: ci
+      RABBITMQ_PASSWORD: ci_rabbit_password
+      # In CI a missing broker fails the amqp tests instead of skipping them.
+      REQUIRE_AMQP_TESTS: '1'
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

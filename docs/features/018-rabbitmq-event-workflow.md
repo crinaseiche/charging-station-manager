@@ -1,8 +1,8 @@
 # Task 018 – RabbitMQ event workflow behind a Messenger outbox relay (increment A)
 
-- **Status:** In progress (A1 implemented and lab done, in a pull request for review; A2-A4 Planned)
-- **Branch / commit:** `feature/task-018-rabbitmq`
-- **Decisions:** [ADR-0015](../decisions/0015-rabbitmq-with-outbox-relay.md) (Proposed); payments stay as in [ADR-0010](../decisions/0010-asynchronous-payments-with-messenger.md)
+- **Status:** In progress. A1 merged (PR #17). A2–A4 implemented and verified 2026-12-14 on `feature/task-018-a2-outbox-relay`, in review; the user's lab for A2–A4 is pending.
+- **Branch / commit:** A1 `6564512` on `main`; A2–A4 `feature/task-018-a2-outbox-relay`
+- **Decisions:** [ADR-0015](../decisions/0015-rabbitmq-with-outbox-relay.md) (Accepted); payments stay as in [ADR-0010](../decisions/0010-asynchronous-payments-with-messenger.md)
 
 ## Requirements
 Hands-on learning of RabbitMQ and event-driven reliability for interview preparation, on a realistic EV charging flow, without weakening existing guarantees.
@@ -29,6 +29,15 @@ Hands-on learning of RabbitMQ and event-driven reliability for interview prepara
 - `.env.docker.example`: the three variables. README section "RabbitMQ", ARCHITECTURE topology and service row, and lab guide [rabbitmq-and-event-driven.md](../learning/rabbitmq-and-event-driven.md).
 - Scope change (user-approved): the PHP extension, the Messenger integration, the QA broker and CI move to A2, the first slice that uses them.
 
+**A2–A4** (plans: [a2-1](../superpowers/plans/2026-12-14-task-018-a2-1-amqp-connection.md); the rest ran autonomously at the user's request):
+- PHP image: `pecl install amqp-2.3.0` (librabbitmq 0.15); `symfony/amqp-messenger` 7.4; CI `setup-php` gets `amqp`. DSN built in `config/services.yaml` from `RABBITMQ_*` with `urlencode`, so any password works.
+- `SessionCompleted` (`src/Message/Event`, interface `IntegrationEvent`), routed to the Doctrine `outbox` queue; dispatched in `SessionService::stop()` inside the transaction, before the payment request.
+- `RelayIntegrationEventHandler` (`fromTransport: outbox`) re-dispatches to `events` with `TransportNamesStamp` + `AmqpStamp`. `messenger.yaml`: topic `charging.events` with alternate exchange `charging.unroutable`, quorum queues `analytics.session-completed` and `notifications.session-completed`, confirms (5 s), JSON serializer, consumer transports sharing the declarations through YAML anchors, retries 1/2/4 s, `events_failed` (Doctrine).
+- Consumers: `ProjectSessionEnergyHandler` → `station_daily_energy` (upsert increments, UTC day); `SendSessionReceiptHandler` → `SimulatedNotificationSender` (`NOTIFY-FLAKY|DOWN|SLOW`, current serial read at processing time) → `notification_log`. Both go through `Inbox::processOnce()` (`processed_event`, same transaction). Migration `Version20261214105217` (3 tables, entities for schema validation).
+- Compose: `relay` (one instance; declares the AMQP topology, waits while RabbitMQ is down), `events-analytics`, `events-notifications` (scalable). QA: `rabbitmq-qa` (tmpfs), `relay-qa`, `events-qa` on `csm-qa-net`. CI: RabbitMQ 4.4 service, `REQUIRE_AMQP_TESTS=1`.
+- Commands: `app:sim:sessions`, `app:events:status`, `app:events:measure`. Tests: `tests/Messaging` (outbox atomicity on the real Doctrine outbox, relay, consumers, JSON round trip, real-broker group `amqp`).
+- Deviations found while verifying: `events_failed` moved from RabbitMQ to MySQL (the AMQP receiver cannot list, so `failed:show` was blind); the relay sets up only the AMQP transports (a bare `setup-transports` created `messenger_messages` before the migrations and broke them on a fresh QA database).
+
 ## Verification
 **A1** (2026-12-14, by the agent):
 - Before the variables were added to `.env.docker`, `up -d rabbitmq` failed with "required variable RABBITMQ_DEFAULT_PASS is missing a value: Set RABBITMQ_DEFAULT_PASS in .env.docker".
@@ -45,6 +54,28 @@ Hands-on learning of RabbitMQ and event-driven reliability for interview prepara
   - the messages published from the exchange page showed `delivery_mode: 2` and survived (the agent had predicted a non-persistent default; the user's expectation was right);
   - cleanup done.
 
+**A2–A4** (2026-12-14, by the agent, dev stack unless stated):
+- `composer ci` green: 585 tests, 2143 assertions (the 3 real-broker tests ran, not skipped).
+- Topology after `setup-transports`: the exchanges, both quorum queues, `unroutable`, bindings `session.completed` (`rabbitmqctl list_bindings`).
+- Happy path: 5 stops gave 5 events in each consumer. QA: 5 stops on a fresh QA stack, projection equal to the completed sessions.
+- Broker outage, relay starting while it was down: 20 stops gave 20 waiting outbox rows, then 20/20 in each consumer after `start rabbitmq`. The relay crash-looped in `setup-transports` → fixed with a wait loop. Outage under a running relay: 10 stops, "Sending for retry #1..#3" with backoff, then 10/10 delivered, 0 in `failed`.
+- Unroutable: a publish with key `session.started` landed in `unroutable` (1), the consumer queues stayed at 0.
+- `NOTIFY-FLAKY`: two failures, a receipt on the 3rd attempt. `NOTIFY-DOWN`: 4 attempts, then listed by `failed:show --transport=events_failed`; a replay while still down puts it back with a new id. A replay after repairing the station is covered by a test (live: user lab).
+- Crash: `kill events-notifications` during the 20 s `NOTIFY-SLOW` handler; the queue went from Unacked 1 to Ready 1; on restart Symfony rejected the redelivered message into retry #1, then one receipt.
+- Duplicate: a second identical publish of a real event; the log shows "added" then "duplicate skipped", the counters grew by 1.
+- After 4054 completed sessions: 4040 events processed once by each consumer (the 14 others predate Task 018).
+- Throughput, dev environment (debug, `-vv` logs, WSL2 laptop), 2000 events, single runs:
+
+| Stage | Events/s |
+|---|---|
+| Producer `app:sim:sessions` (start + stop, payment, outbox) | 45 alone, 34 with the relay running |
+| Relay (1 instance, confirm per publish) | 39 |
+| Analytics, 1 / 3 consumers | 96 / 170 |
+| Notifications, 1 / 3 consumers | 115 / 286 |
+
+  Reading: the relay is the ceiling (one row lock, one confirm round trip per event). Analytics scales worse than notifications; all events hit one `station_daily_energy` row (hypothesis: row-lock contention). With 3 workers running, `rabbitmqctl list_consumers` was empty: Messenger polls with `basic.get`.
+
 ## Known limitations / follow-ups
-- Planned limitations (see ADR-0015): at-least-once delivery, no ordering guarantee, about 1 s relay latency, single broker node and single relay, exactly-once only for database side effects.
+- See ADR-0015: at-least-once delivery, no ordering guarantee, single broker node and single relay (39 events/s here), exactly-once only for database side effects.
+- `app:events:status` cannot tell pre-Task-018 sessions from lost events (it notes the difference). Measurements are single runs in a dev environment, not benchmarks.
 - Increment B (meter-reading telemetry, worker scaling, prefetch with a native consumer, overload and backpressure) is a separate task with its own design.

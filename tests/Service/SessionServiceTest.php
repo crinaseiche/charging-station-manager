@@ -20,6 +20,7 @@ use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Clock;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Locking behaviour of SessionService against the MySQL test database.
@@ -137,6 +138,7 @@ final class SessionServiceTest extends KernelTestCase
             new Transactions($this->entityManager),
             self::getContainer()->get(PaymentService::class),
             new Clock(),
+            self::getContainer()->get(MessageBusInterface::class),
             ChargingSession::MAX_PRICE_CENTS_PER_KWH + 1,
             'EUR',
         );
