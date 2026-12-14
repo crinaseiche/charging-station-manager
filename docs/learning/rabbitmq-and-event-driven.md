@@ -50,6 +50,10 @@ relay (1)  : outbox ─► publish + confirm ─► charging.events (topic) ─ 
 events-analytics     : queue ─► inbox + station_daily_energy (1 tx) ─► ack
 events-notifications : queue ─► inbox + notification_log      (1 tx) ─► ack
 failure: retry 1 s/2 s/4 s back to the SAME queue ─► events_failed (MySQL) ─► messenger:failed:retry
+
+telemetry (B, Task 019, no outbox): publish + confirm ─► telemetry (direct) ─ meter.reading ─► telemetry.meter-readings
+   (quorum, max 10 000, reject-publish = nack when full) ─► Messenger (basic.get) or native (basic.consume + prefetch)
+   ─► meter_reading (unique reading_id) ; failures ─► telemetry_failed (MySQL)
 ```
 | Concern | RabbitMQ (native) | Symfony Messenger | This project |
 |---|---|---|---|

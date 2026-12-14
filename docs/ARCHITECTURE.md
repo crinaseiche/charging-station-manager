@@ -26,6 +26,7 @@ Windows browser ──► 127.0.0.1:8080 ─► nginx ──FastCGI php:9000─�
 DBeaver ─────────► 127.0.0.1:3307 ─────────────────────────────────────────►
 Windows browser ──► 127.0.0.1:15672 ─► rabbitmq (Management UI; AMQP rabbitmq:5672 inside app-network only)
 relay ─(outbox rows in db)─► rabbitmq ─► events-analytics, events-notifications ─► db
+app:telemetry:publish ─► rabbitmq (telemetry) ─► messenger:consume telemetry | app:telemetry:consume-native ─► db   (on demand, no service)
 ```
 | Service | Image | Notes |
 |---|---|---|
