@@ -12,6 +12,9 @@ services:
       # Real environment variables override .env files in Symfony, so the database
       # settings live in one place (.env.docker) and are not duplicated in .env.local.
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
@@ -41,6 +44,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
@@ -68,12 +74,57 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      # RabbitMQ credentials for the "events" transport (Task 018), the same user the broker was created with.
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
     volumes:
       - ./:/var/www/html
     networks: [app-network]
     depends_on:
       db:
         condition: service_healthy
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Event-driven workflow on RabbitMQ (Task 018, ADR-0015). Same image and code as `php`; each runs one consumer.
+  #   relay                 outbox (MySQL) ─► RabbitMQ exchange charging.events, with publisher confirms. ONE instance
+  #                         (it is the designed throughput ceiling; ordering is not guaranteed anyway, see ADR-0015).
+  #   events-analytics      queue analytics.session-completed ─► station_daily_energy (scalable: --scale)
+  #   events-notifications  queue notifications.session-completed ─► notification_log (scalable: --scale)
+  #   docker compose --env-file .env.docker logs -f relay events-analytics events-notifications
+  #   docker compose --env-file .env.docker up -d --scale events-notifications=3     competing consumers
+  # ---------------------------------------------------------------------------------------------------------------
+  relay:
+    &event-worker
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    user: "${HOST_UID:?Set HOST_UID in .env.docker}:${HOST_GID:?Set HOST_GID in .env.docker}"
+    # Declares the RabbitMQ topology first (the alternate exchange, then charging.events with both queues and their
+    # bindings), so no event is published before the consumer queues exist, then relays the outbox. Only the AMQP
+    # transports: a bare setup-transports would also create MySQL tables, which is the migrations' job.
+    # While setup fails it WAITS and prints the last error line (events stay safely in the outbox) instead of crash-looping.
+    command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports unroutable 2>&1 && php bin/console messenger:setup-transports events 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume outbox --time-limit=3600 --memory-limit=128M -vv"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE}?serverVersion=8.4.0&charset=utf8mb4"
+      RABBITMQ_USER: "${RABBITMQ_DEFAULT_USER}"
+      RABBITMQ_PASSWORD: "${RABBITMQ_DEFAULT_PASS}"
+    volumes:
+      - ./:/var/www/html
+    networks: [app-network]
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  events-analytics:
+    <<: *event-worker
+    command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports events_analytics 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume events_analytics --time-limit=3600 --memory-limit=128M -vv"]
+
+  events-notifications:
+    <<: *event-worker
+    command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports events_notifications 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume events_notifications --time-limit=3600 --memory-limit=128M -vv"]
 
   nginx:
     image: nginx:1.30-alpine
@@ -112,8 +163,8 @@ services:
       retries: 10
       start_period: 30s
 
-  # RabbitMQ message broker (Task 018). Slice A1: runs on its own for the hands-on Management UI lab; the application
-  # does not connect to it yet (A2 does, at rabbitmq:5672 on app-network).
+  # RabbitMQ message broker (Task 018). The relay publishes events to it and the events-* consumers read from it,
+  # at rabbitmq:5672 on app-network.
   #   Management UI:  http://127.0.0.1:15672  (log in with RABBITMQ_DEFAULT_USER / RABBITMQ_DEFAULT_PASS from .env.docker)
   #   docker compose --env-file .env.docker logs -f rabbitmq      follow the broker log
   #   docker compose --env-file .env.docker exec rabbitmq rabbitmq-diagnostics status
@@ -214,6 +265,7 @@ services:
   # Processes the payments of the QA application (stopping a session with a cost above zero queues one).
   # Its queue lives in db-qa, so it can never see development messages and the development worker never sees these.
   worker-qa:
+    &qa-worker
     profiles: [qa]
     build:
       context: .
@@ -246,6 +298,49 @@ services:
     networks: [qa-net]
     depends_on:
       db-qa:
+        condition: service_healthy
+
+  # RabbitMQ for QA (Task 018): in memory (stopping it resets it), synthetic user, internal network only, no UI port.
+  rabbitmq-qa:
+    profiles: [qa]
+    image: rabbitmq:4.4-management-alpine
+    hostname: rabbitmq-qa
+    environment:
+      RABBITMQ_DEFAULT_USER: qa
+      RABBITMQ_DEFAULT_PASS: qa_dev_password
+    tmpfs:
+      - /var/lib/rabbitmq:size=256m,mode=1777
+    networks: [qa-net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # The QA outbox relay and ONE consumer for both event queues (QA needs correctness, not throughput).
+  relay-qa:
+    <<: *qa-worker
+    command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports unroutable 2>&1 && php bin/console messenger:setup-transports events 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume outbox --time-limit=3600 --memory-limit=128M -vv"]
+    environment: &qa-rabbitmq-env
+      DATABASE_URL: "mysql://qa:qa_dev_password@db-qa:3306/charging_station_manager_qa?serverVersion=8.4.0&charset=utf8mb4"
+      RABBITMQ_HOST: rabbitmq-qa
+      RABBITMQ_USER: qa
+      RABBITMQ_PASSWORD: qa_dev_password
+    depends_on:
+      db-qa:
+        condition: service_healthy
+      rabbitmq-qa:
+        condition: service_healthy
+
+  events-qa:
+    <<: *qa-worker
+    command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports events_analytics 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume events_analytics events_notifications --time-limit=3600 --memory-limit=128M -vv"]
+    environment: *qa-rabbitmq-env
+    depends_on:
+      db-qa:
+        condition: service_healthy
+      rabbitmq-qa:
         condition: service_healthy
 
   nginx-qa:

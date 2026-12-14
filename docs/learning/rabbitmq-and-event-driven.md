@@ -41,4 +41,54 @@ Prerequisite: `docker compose --env-file .env.docker up -d --wait rabbitmq`, the
    - Queue "Durable: true" is about the queue, not its messages. Check the message property instead of trusting a default.
 7. **Clean up.** Delete the `demo*` queues and the `demo.events` exchange.
 
-*Planned (A2–A4): the outbox and relay with publisher confirms; consumers, idempotency, retries and the dead-letter queue; load and scaling measurements; the SQS/SNS comparison.*
+## What was built (A2–A4)
+```
+stop() ── one MySQL transaction ── session=completed, payment, ProcessPayment (queue payments),
+                                   SessionCompleted{eventId} (queue outbox)          ─ COMMIT
+relay (1)  : outbox ─► publish + confirm ─► charging.events (topic) ─ session.completed ─┬► analytics.session-completed
+                                            no match ─► charging.unroutable ─► unroutable  └► notifications.session-completed
+events-analytics     : queue ─► inbox + station_daily_energy (1 tx) ─► ack
+events-notifications : queue ─► inbox + notification_log      (1 tx) ─► ack
+failure: retry 1 s/2 s/4 s back to the SAME queue ─► events_failed (MySQL) ─► messenger:failed:retry
+```
+| Concern | RabbitMQ (native) | Symfony Messenger | This project |
+|---|---|---|---|
+| Event saved with the business data | – | Doctrine transport on the same connection | dispatch inside `stop()` |
+| Fan-out, routing | exchange, bindings, alternate exchange | declares them (`setup-transports`, auto_setup) | topology in `messenger.yaml` |
+| "Stored" signal | publisher confirms | `confirm_timeout` (throws on nack/timeout) | relay retries ~15 min, then `failed` |
+| Redelivery after a crash | unacked message requeued when the connection closes | rejects a *redelivered* message into its retry path | – |
+| Retries, dead letters | TTL + dead-letter mechanism | delay queues, retry strategy, failure transport | policies per transport |
+| Duplicates | none | none | `eventId` + `processed_event` inbox |
+
+Commands: `app:sim:sessions --count=N [--serial=...]` (load), `app:events:status` (counters), `app:events:measure <relay|analytics|notifications> --count=N` (events/s), `messenger:failed:show|retry --transport=events_failed`.
+
+## Lab A2–A4: the event workflow
+Start everything: `docker compose --env-file .env.docker up -d --wait relay events-analytics events-notifications`. All commands below are `docker compose --env-file .env.docker ...`.
+1. **Topology.** UI → Exchanges: `charging.events` (topic, *Features: D, AE*), `charging.unroutable` (fanout). Queues: the two `*.session-completed` queues and `unroutable`, type *quorum*. Open `charging.events` → Bindings. *Why:* the relay declared all of it before its first publish, so no event can arrive before its queue exists.
+2. **Happy path.** `exec php php bin/console app:sim:sessions --count=5`, then `exec php php bin/console app:events:status`. Observe outbox 0, analytics +5, notifications +5. In the browser, a stopped session does the same.
+3. **Outbox under a broker outage.** `stop rabbitmq`; run step 2 with `--count=20`; `app:events:status` shows *20 waiting in the outbox*; `logs --tail=5 relay` shows "Sending for retry #n". `start rabbitmq`; within a minute the outbox is 0 and each consumer has +20. *Why:* the event is a MySQL row until RabbitMQ confirms it; nothing is lost, only delayed.
+4. **Unroutable.** UI → `charging.events` → Publish message, routing key `session.started`. Observe: `unroutable` has 1 message, nothing else changed. Purge it afterwards.
+5. **Duplicate.** `stop events-analytics events-notifications`; one `app:sim:sessions --count=1`; in the UI, *Get messages* on `analytics.session-completed` (Nack, requeue true), copy the payload, and publish it again on `charging.events` with key `session.completed`, property `content_type=application/json` and header `type=App\Message\Event\SessionCompleted`. `start` both; the logs show "added" then "duplicate skipped" and the counters grow by 1, not 2.
+6. **Crash mid-message.** `app:sim:sessions --count=1 --serial=ST-NOTIFY-SLOW-1` (20 s handler); while the UI shows *Unacked 1*, `kill events-notifications`. Observe: back to *Ready 1*. `start events-notifications`: the log shows "Redelivered message ... rejected and trigger the retry logic", then one receipt.
+7. **Retries and the dead-letter queue.** `--serial=ST-NOTIFY-FLAKY-1`: two failures, then a receipt (logs: retry #1, #2). `--serial=ST-NOTIFY-DOWN-1`: 4 attempts, then `exec php php bin/console messenger:failed:show --transport=events_failed` lists it with its error. Repair the station in the browser (`/stations/{id}/edit`, rename to `ST-FIXED-1`), then `messenger:failed:retry <id> --transport=events_failed --force`: one receipt, analytics unchanged.
+8. **Throughput (A4).** `stop relay events-analytics events-notifications`; `app:sim:sessions --count=2000`; run `app:events:measure relay --count=2000` in one terminal and `start relay` in another. Then the same for `analytics` with one consumer, and with `up -d --scale events-analytics=3` (competing consumers: each message goes to one of them). Results: [Task 018](../features/018-rabbitmq-event-workflow.md#verification).
+
+## Behaviour worth knowing (verified here)
+- Symfony's AMQP receiver polls with `basic.get`; no prefetch, one round trip per message (increment B looks at this).
+- A message redelivered after a crash is *not* processed straight away: Symfony rejects it into the retry path, so a message that keeps crashing workers ends in `events_failed` instead of looping.
+- Every retry delay creates a temporary queue `delay_<exchange>_<queue>_<ms>_retry` (with jitter, many of them); they expire on their own.
+- The relay serializes the `TransportNamesStamp` into a message header; harmless, visible in the UI.
+- `events_failed` is a MySQL queue because the AMQP receiver cannot list messages (`failed:show` would be blind).
+
+## SQS/SNS equivalent (comparison only)
+| Here (RabbitMQ) | AWS |
+|---|---|
+| topic exchange + bindings | SNS topic + one SQS queue per consumer, subscription *filter policies* |
+| ack / unacked requeue on disconnect | `DeleteMessage` / *visibility timeout* expiry |
+| retries via delay queues, `events_failed` | `maxReceiveCount` redrive policy → DLQ, DLQ redrive |
+| alternate exchange | none needed: SNS without a matching subscription just drops (monitor `NumberOfNotificationsFilteredOut`) |
+| publisher confirms | the `SendMessage`/`Publish` HTTP response |
+| inbox for duplicates | still needed (standard queues are at-least-once; FIFO dedups only within 5 min per `MessageDeduplicationId`) |
+| ordering: none | FIFO queues + `MessageGroupId` (lower throughput) |
+| outbox + relay | still needed: the dual write is the same problem |
+Symfony: `symfony/amazon-sqs-messenger` (long polling, batches of up to 10 per `ReceiveMessage`).

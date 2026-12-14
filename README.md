@@ -25,6 +25,8 @@ Backend application for managing charging stations, charging sessions, payments 
 | `worker` | same Dockerfile as `php`, runs `messenger:consume async` | none |
 | `scheduler` | same Dockerfile as `php`, runs `messenger:consume scheduler_default` | none |
 | `rabbitmq` | `rabbitmq:4.4-management-alpine` | Management UI `http://localhost:15672` (bound to 127.0.0.1); AMQP 5672 internal only |
+| `relay` | same Dockerfile as `php`, runs `messenger:consume outbox` (publishes events to RabbitMQ) | none |
+| `events-analytics`, `events-notifications` | same Dockerfile as `php`, consume one RabbitMQ queue each | none |
 
 All services share the `app-network` Docker network and reach each other by service name (`php`, `db`, `rabbitmq`).
 Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
@@ -228,7 +230,7 @@ Simulated payment outcomes depend on the station's **serial number**: a serial c
 
 ## RabbitMQ (Task 018)
 
-A RabbitMQ broker with its Management UI. In slice A1 the application does not use it yet; it is there for the hands-on lab in [docs/learning/rabbitmq-and-event-driven.md](docs/learning/rabbitmq-and-event-driven.md). It needs `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` in `.env.docker` (see `.env.docker.example`); without them **every** `docker compose` command fails, because Compose checks the whole file.
+Stopping a session also writes a `SessionCompleted` event to the MySQL **outbox**; the **relay** publishes it to RabbitMQ, and two consumers update the analytics projection and a (simulated) notification log. How it works, failure behaviour and the hands-on lab: [docs/learning/rabbitmq-and-event-driven.md](docs/learning/rabbitmq-and-event-driven.md). It needs `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` in `.env.docker` (see `.env.docker.example`); without them **every** `docker compose` command fails, because Compose checks the whole file.
 
 ```bash
 docker compose --env-file .env.docker up -d --wait rabbitmq                                 # start
@@ -237,7 +239,17 @@ docker compose --env-file .env.docker logs -f rabbitmq                          
 docker compose --env-file .env.docker exec rabbitmq rabbitmq-diagnostics status            # node, version, listeners
 docker compose --env-file .env.docker exec rabbitmq rabbitmqctl list_queues name messages  # queues and depth
 docker compose --env-file .env.docker restart rabbitmq                                     # broker restart (lab)
+
+docker compose --env-file .env.docker up -d --wait relay events-analytics events-notifications   # event workers
+docker compose --env-file .env.docker up -d --scale events-analytics=3 events-analytics          # competing consumers
+docker compose --env-file .env.docker exec php php bin/console app:events:status                 # outbox, inbox, projection
+docker compose --env-file .env.docker exec php php bin/console app:sim:sessions --count=20       # synthetic load
+docker compose --env-file .env.docker exec php php bin/console app:events:measure relay --count=2000
+docker compose --env-file .env.docker exec php php bin/console messenger:failed:show --transport=events_failed
+docker compose --env-file .env.docker exec php php bin/console messenger:failed:retry <id> --transport=events_failed --force
 ```
+
+Notification outcomes depend on the station serial: `NOTIFY-FLAKY` fails twice then succeeds, `NOTIFY-DOWN` ends in `events_failed`, `NOTIFY-SLOW` takes 20 s. Run only **one** `relay`. Existing installs: after pulling Task 018, run the migrations. If you created `charging.events` during A2 step 1 (without the alternate exchange), delete that exchange once in the UI before starting the relay, or RabbitMQ refuses the new declaration (`PRECONDITION_FAILED`).
 
 The login user is created only on the first start, with an empty `rabbitmq_data` volume; changing the variables later does not change it (change the user in the UI instead). Do not remove the volume (`down -v`): it holds the broker's definitions and messages.
 
@@ -250,6 +262,8 @@ A disposable second copy of the application for the browser QA agent ([docs/qa/R
 docker compose --env-file .env.docker --profile qa up -d --build db-qa php-qa worker-qa nginx-qa
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console doctrine:migrations:migrate -n
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dev-users:create
+# Event workflow in QA (in-memory RabbitMQ, after the migrations)
+docker compose --env-file .env.docker --profile qa up -d --wait rabbitmq-qa relay-qa events-qa
 
 # Reset to an empty database: db-qa keeps its data in memory, so restarting it wipes it. Then migrate and create users again.
 docker compose --env-file .env.docker --profile qa restart db-qa
@@ -257,7 +271,7 @@ docker compose --env-file .env.docker --profile qa restart db-qa
 docker compose --env-file .env.docker --profile qa restart nginx-qa
 
 # Stop (nothing is deleted except the in-memory data)
-docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa
+docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa
 ```
 
 - `--profile qa` switches the QA services on; naming them makes sure only they are touched.

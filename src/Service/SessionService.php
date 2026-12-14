@@ -8,12 +8,15 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\SessionStatus;
 use App\Enum\StationStatus;
+use App\Message\Event\SessionCompleted;
+use App\Messaging\EventId;
 use App\Repository\ChargingSessionRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
@@ -37,6 +40,7 @@ final class SessionService
         private readonly Transactions $transactions,
         private readonly PaymentService $payments,
         private readonly ClockInterface $clock,
+        private readonly MessageBusInterface $bus,
         #[Autowire('%app.tariff.price_cents_per_kwh%')]
         private readonly int $priceCentsPerKwh,
         #[Autowire('%app.tariff.currency%')]
@@ -121,6 +125,11 @@ final class SessionService
 
                 $session->complete($meterStopWh, $costCents, $this->clock->now());
 
+                // Transactional outbox (Task 018, ADR-0015): the event is routed to the Doctrine "outbox" queue, a
+                // row written on this same connection, so it commits or rolls back with the session and payment.
+                // Never publish to RabbitMQ from here: that would be a dual write. The relay worker does it later.
+                $this->bus->dispatch($this->completedEvent($session));
+
                 if ($costCents > 0) {
                     $this->payments->request($session, $costCents, $session->getCurrency());
                 }
@@ -129,6 +138,26 @@ final class SessionService
             // Safety net: Doctrine also adds "AND version = ?" to the UPDATE itself.
             throw new SessionConflictException('The charging session was changed by another request. Reload it and try again.', 0, $e);
         }
+    }
+
+    private function completedEvent(ChargingSession $session): SessionCompleted
+    {
+        $endedAt = $session->getEndedAt();
+        if (null === $endedAt) {
+            throw new \LogicException('A completed session has an end time.');
+        }
+
+        return new SessionCompleted(
+            EventId::generate(),
+            (int) $session->getId(),
+            (int) $session->getStation()->getId(),
+            $session->getStation()->getSerialNumber(),
+            (int) $session->getEnergyWh(),
+            (int) $session->getCostCents(),
+            $session->getCurrency(),
+            $endedAt->format(\DATE_ATOM),
+            $this->clock->now()->format(\DATE_ATOM),
+        );
     }
 
     private function assertMeterReading(string $field, int $value): void

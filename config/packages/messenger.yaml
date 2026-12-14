@@ -1,5 +1,6 @@
 framework:
     messenger:
+        # Default for transports without their own failure_transport (payments and the outbox relay).
         failure_transport: failed
 
         transports:
@@ -19,7 +20,93 @@ framework:
                     delay: 1000
                     multiplier: 2
             failed: 'doctrine://default?queue_name=failed&auto_setup=0'
-            # sync: 'sync://'
+
+            # ---------------------------------------------------------------------------------------------------------
+            # Event-driven workflow on RabbitMQ (Task 018, ADR-0015).
+            #   SessionService::stop() ─(same MySQL transaction)─► outbox ─relay─► exchange charging.events (topic)
+            #     ├─ session.completed ─► queue analytics.session-completed     ─► events-analytics worker(s)
+            #     └─ session.completed ─► queue notifications.session-completed ─► events-notifications worker(s)
+            #   nothing matches ─► alternate exchange charging.unroutable ─► queue unroutable (visible, not lost)
+            # Layers: the RabbitMQ server, the ext-amqp PHP extension (AMQP protocol), symfony/amqp-messenger.
+            # The broker address is %app.rabbitmq.dsn% (config/services.yaml).
+            # ---------------------------------------------------------------------------------------------------------
+
+            # Transactional outbox: rows in messenger_messages written on the business transaction's connection.
+            # Consumed only by the relay. Long retries (up to 60 s apart, about 15 min in total) so a broker outage
+            # delays events instead of moving them to "failed" within seconds.
+            outbox:
+                dsn: 'doctrine://default?queue_name=outbox&auto_setup=0'
+                options:
+                    # A row taken by a relay that died is delivered again after 60 s (then published a second time).
+                    redeliver_timeout: 60
+                retry_strategy:
+                    max_retries: 20
+                    delay: 1000
+                    multiplier: 2
+                    max_delay: 60000
+
+            # Producer side, used only by the relay (never `messenger:consume events`: it would read both queues, and
+            # no handler matches, they are bound to events_analytics / events_notifications). Declares the whole topology before the first publish, so a
+            # consumer that has never run yet still gets its queue (and its messages).
+            events:
+                dsn: '%app.rabbitmq.dsn%'
+                # JSON instead of PHP serialize(): readable in the Management UI, language-neutral.
+                serializer: messenger.transport.symfony_serializer
+                options:
+                    # Publisher confirms: wait up to 5 s for RabbitMQ to say "stored"; a nack or timeout throws.
+                    confirm_timeout: 5
+                    exchange: &events_exchange
+                        name: charging.events
+                        type: topic
+                        # Messages that match no binding go there instead of being silently dropped.
+                        arguments: { alternate-exchange: charging.unroutable }
+                    queues:
+                        # Quorum queues: replicated, always persisted to disk; the RabbitMQ 4 default for data.
+                        analytics.session-completed: &analytics_queue
+                            binding_keys: [session.completed]
+                            arguments: { x-queue-type: quorum }
+                        notifications.session-completed: &notifications_queue
+                            binding_keys: [session.completed]
+                            arguments: { x-queue-type: quorum }
+
+            # Consumer side: one transport per queue, so `messenger:consume events_analytics` reads only that queue.
+            # Declarations must be identical to the producer's (RabbitMQ refuses a redeclaration with other
+            # arguments), hence the YAML anchors. Retries go back to this queue only, via Symfony's delay queues.
+            events_analytics:
+                dsn: '%app.rabbitmq.dsn%'
+                serializer: messenger.transport.symfony_serializer
+                failure_transport: events_failed
+                options:
+                    # A failed message's retry copy is published here before the original is nacked: confirm it too.
+                    confirm_timeout: 5
+                    exchange: *events_exchange
+                    queues: { analytics.session-completed: *analytics_queue }
+                retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }
+            events_notifications:
+                dsn: '%app.rabbitmq.dsn%'
+                serializer: messenger.transport.symfony_serializer
+                failure_transport: events_failed
+                options:
+                    # A failed message's retry copy is published here before the original is nacked: confirm it too.
+                    confirm_timeout: 5
+                    exchange: *events_exchange
+                    queues: { notifications.session-completed: *notifications_queue }
+                retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2 }
+
+            # Dead-letter queue of the RabbitMQ consumers: messages that failed every retry. Kept in MySQL, not in
+            # RabbitMQ, on purpose: the AMQP receiver cannot list messages, so `messenger:failed:show` would be blind.
+            # Here each failed message can be listed, shown with its error, retried or removed by id:
+            #   messenger:failed:show --transport=events_failed     messenger:failed:retry <id> --transport=events_failed
+            # A replay goes back through the original consumer transport's handler (its inbox makes it idempotent).
+            events_failed: 'doctrine://default?queue_name=events_failed&auto_setup=0'
+
+            # Where charging.events sends what it cannot route. Nothing consumes it: inspect it in the UI.
+            unroutable:
+                dsn: '%app.rabbitmq.dsn%'
+                serializer: messenger.transport.symfony_serializer
+                options:
+                    exchange: { name: charging.unroutable, type: fanout }
+                    queues: { unroutable: { arguments: { x-queue-type: quorum } } }
 
         default_bus: messenger.bus.default
 
@@ -33,9 +120,18 @@ framework:
 
             App\Message\ProcessPayment: async
 
+            # Every integration event goes to the outbox first (never straight to RabbitMQ).
+            App\Message\Event\IntegrationEvent: outbox
+
 when@test:
     framework:
         messenger:
             transports:
                 # Tests never need a worker: messages stay in memory and the test decides when to handle them.
+                # The outbox stays on Doctrine on purpose: the tests prove it shares the business transaction.
                 async: 'in-memory://'
+                events: 'in-memory://'
+                events_analytics: 'in-memory://'
+                events_notifications: 'in-memory://'
+                events_failed: 'in-memory://'
+                unroutable: 'in-memory://'

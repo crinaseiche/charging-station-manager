@@ -17,6 +17,12 @@ parameters:
     app.session.stale_after_hours: 12
     # Lifetime of an API token (seconds).
     app.api_token.ttl_seconds: 3600
+    # RabbitMQ address for the Messenger AMQP transports (Task 018), without an exchange (each transport names its
+    # own). The credentials are URL-encoded (%env(urlencode:...)%), so @ : / % # ? are safe; Symfony decodes them.
+    # %%2f is the vhost "/" URL-encoded, with the % doubled because a single % starts a parameter here.
+    app.rabbitmq.dsn: 'amqp://%env(urlencode:RABBITMQ_USER)%:%env(urlencode:RABBITMQ_PASSWORD)%@%env(RABBITMQ_HOST)%:%env(RABBITMQ_PORT)%/%%2f'
+    # Duration of the NOTIFY-SLOW simulation (seconds), long enough to kill a consumer mid-message.
+    app.notification.slow_seconds: 20
 
 services:
     # default configuration for services in *this* file

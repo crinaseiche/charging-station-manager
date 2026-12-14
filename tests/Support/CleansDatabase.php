@@ -13,7 +13,7 @@ trait CleansDatabase
 {
     private function cleanDatabase(Connection $connection): void
     {
-        foreach (['invoice', 'payment', 'charging_session', 'charging_station', 'api_token', 'app_user'] as $table) {
+        foreach (['notification_log', 'processed_event', 'station_daily_energy', 'invoice', 'payment', 'charging_session', 'charging_station', 'api_token', 'app_user'] as $table) {
             $connection->executeStatement('DELETE FROM '.$table);
         }
         $connection->executeStatement('DELETE FROM messenger_messages');
