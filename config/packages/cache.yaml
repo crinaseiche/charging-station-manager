@@ -22,6 +22,8 @@ framework:
 when@test:
     framework:
         cache:
+            # Redis database 1: tests never write into the development data (database 0).
+            default_redis_provider: '%env(REDIS_URL)%/1'
             pools:
                 # Tests must not see each other's cached reports: an in-memory pool, empty after every kernel reboot.
                 # The Redis behaviour itself is tested in tests/Report/CachedSessionReportsTest.php.

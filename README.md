@@ -27,11 +27,12 @@ Backend application for managing charging stations, charging sessions, payments 
 | `rabbitmq` | `rabbitmq:4.4-management-alpine` | Management UI `http://localhost:15672` (bound to 127.0.0.1); AMQP 5672 internal only |
 | `relay` | same Dockerfile as `php`, runs `messenger:consume outbox` (publishes events to RabbitMQ) | none |
 | `events-analytics`, `events-notifications` | same Dockerfile as `php`, consume one RabbitMQ queue each | none |
+| `redis` | `redis:8.6-alpine` (report cache, rate limiter, locks) | none: `exec redis redis-cli` |
 | `dynamodb` | `amazon/dynamodb-local:3.3.2` (DynamoDB emulator, no AWS account) | `http://127.0.0.1:8000` for NoSQL Workbench / AWS CLI |
 
 All services share the `app-network` Docker network and reach each other by service name (`php`, `db`, `rabbitmq`).
 Source code is bind-mounted into the `php` container, so edits in VS Code apply immediately.
-Database files live in the named volume `db_data`, RabbitMQ's in `rabbitmq_data`, DynamoDB Local's in `dynamodb_data`; all survive container recreation.
+Database files live in the named volume `db_data`, RabbitMQ's in `rabbitmq_data`, DynamoDB Local's in `dynamodb_data`, Redis's in `redis_data`; all survive container recreation.
 All services except `scheduler` have a health check, and startup order is enforced: `db` → `php` → `nginx`; `worker` and `scheduler` wait for `db`.
 
 ## Configuration
@@ -280,6 +281,18 @@ docker compose --env-file .env.docker exec php php bin/console app:dynamodb:lab 
 
 With the AWS CLI on Windows (optional): `aws dynamodb scan --table-name csm-telemetry --endpoint-url http://127.0.0.1:8000 --region eu-central-1` with any dummy keys. The readings API needs stations that exist in MySQL; the publisher spreads readings over station ids 1–10.
 
+## Redis (Task 021)
+
+Caches the session report (cache-aside, cleared when a session completes, at most 5 minutes old) and holds the rate limiter state shared by every app instance: login throttling and 120 API calls per minute per user (429 with `Retry-After` beyond that). If Redis is down the API keeps working without limits. Details: [Task 021](docs/features/021-redis-cache-and-rate-limiting.md), [ADR-0018](docs/decisions/0018-redis-cache-and-rate-limiter.md), [guide](docs/learning/redis.md).
+
+```bash
+docker compose --env-file .env.docker exec redis redis-cli                 # REDISCLI_AUTH supplies the password; try INFO keyspace
+docker compose --env-file .env.docker exec php php bin/console app:redis:lab cache        # also: rate-limit, atomic
+docker compose --env-file .env.docker exec php php bin/console cache:pool:invalidate-tags session-report --pool=cache.reports
+```
+
+The password is `REDIS_PASSWORD` from `.env.docker` (synthetic default in `compose.yaml`). Tests use Redis database 1. After deploying handler changes, restart the consumers (`restart events-analytics`): running workers keep their old code.
+
 ## QA environment (optional, Task 015)
 
 A disposable second copy of the application for the browser QA agent ([docs/qa/README.md](docs/qa/README.md)). It shares nothing with development except the source code (an allowlist of directories, mounted read-only) and never starts with a plain `up`. Every command names the QA services; **never use `down`, `rm` or `-v` with `--profile qa`**, because the profile adds to the default services and would stop the development stack too.
@@ -291,6 +304,8 @@ docker compose --env-file .env.docker --profile qa exec php-qa php bin/console d
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dev-users:create
 # Event workflow in QA (in-memory RabbitMQ, after the migrations)
 docker compose --env-file .env.docker --profile qa up -d --wait rabbitmq-qa relay-qa events-qa
+# Redis in QA (in memory)
+docker compose --env-file .env.docker --profile qa up -d --wait redis-qa
 # DynamoDB in QA (in memory: create the table again after each start)
 docker compose --env-file .env.docker --profile qa up -d --wait dynamodb-qa
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dynamodb:setup
@@ -301,7 +316,7 @@ docker compose --env-file .env.docker --profile qa restart db-qa
 docker compose --env-file .env.docker --profile qa restart nginx-qa
 
 # Stop (nothing is deleted except the in-memory data)
-docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa dynamodb-qa
+docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa dynamodb-qa redis-qa
 ```
 
 - `--profile qa` switches the QA services on; naming them makes sure only they are touched.

@@ -20,6 +20,7 @@ Short guides tied to **this** project's code (real files, real commands, real me
 | 14 | [rabbitmq-and-event-driven.md](rabbitmq-and-event-driven.md) | broker vocabulary, exchanges and bindings, dual write, outbox and relay, confirms vs acks, idempotent consumers; prefetch, competing consumers, backpressure; hands-on labs (Tasks 018, 019) |
 | 15 | [rabbitmq-interview-questions.md](rabbitmq-interview-questions.md) | 17 interview questions with short answers from what Tasks 018 and 019 built and measured |
 | 16 | [dynamodb.md](dynamodb.md) | DynamoDB key design from access patterns, GSI and write sharding, Query vs Scan, conditional writes, optimistic locking, consistency, pagination, TTL; labs and 13 interview Q&A (Task 020) |
+| 17 | [redis.md](redis.md) | Redis cache-aside with event-driven invalidation, shared rate limiting and locks, atomic commands, MySQL vs DynamoDB vs Redis, Pub/Sub vs Streams vs RabbitMQ; labs and 12 interview Q&A (Task 021) |
 
 Decisions and the "why": [../decisions/README.md](../decisions/README.md). What exists and what was verified: [../features/](../features/) and [../ROADMAP.md](../ROADMAP.md).
 

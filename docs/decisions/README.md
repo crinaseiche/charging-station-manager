@@ -21,3 +21,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0015](0015-rabbitmq-with-outbox-relay.md) | RabbitMQ for domain events behind a Messenger outbox relay | Accepted | 018 |
 | [0016](0016-telemetry-consumers-and-backpressure.md) | Telemetry consumers, prefetch and backpressure | Accepted | 019 |
 | [0017](0017-dynamodb-for-telemetry.md) | DynamoDB (Local) as the telemetry store | Accepted | 020 |
+| [0018](0018-redis-cache-and-rate-limiter.md) | Redis for the report cache and the shared rate limiter | Accepted | 021 |

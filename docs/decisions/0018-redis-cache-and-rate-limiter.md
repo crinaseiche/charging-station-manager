@@ -10,12 +10,12 @@ The session report runs two aggregate queries on every request, with the same in
 ## Decision
 - One Redis server (`redis:8.6-alpine`) for two jobs: the report cache (cache-aside, tag-aware pool, TTL 300 s) and the rate limiter state plus its locks.
 - Report cache invalidated by tag when the analytics consumer receives `SessionCompleted` (event-driven); the TTL bounds every other staleness.
-- Limits: `api_login` sliding window 5/min per IP + e-mail; `api_requests` token bucket 120/min per user. 429 with `Retry-After`.
+- Limits: the existing login throttling (5 per 5 minutes) moves to the shared Redis state; new `api_requests` token bucket 120/min per user id. 429 with `Retry-After`.
 - `maxmemory-policy volatile-lru`: only keys with a TTL are evictable; every key we write has one. AOF `everysec` so limiter state survives a restart (at most ~1 s lost).
 - phpredis extension (`ext-redis`) rather than Predis; `symfony/lock` added for the limiter's lock.
 
 ## Consequences
-- A Redis outage must not take the API down: the cache falls back to MySQL, the limiter fails open (logged). Availability over strict limiting, documented.
+- A Redis outage must not take the API down: the cache falls back to MySQL, both limiters fail open (logged). Login throttling needed a decorator for this: Symfony peeks at it on every bearer-token request, under a lock (found by a test). Availability over strict limiting.
 - Reports may be up to 5 minutes stale for payment status changes, about 1 s for new sessions while the consumers run.
 - One more stateful service to operate; a single Redis node is a single point of failure for limiting (not for correctness).
 - Latest telemetry stays in DynamoDB: no second copy to invalidate.
