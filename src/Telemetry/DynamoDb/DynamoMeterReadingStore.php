@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Telemetry\DynamoDb;
+
+use App\Message\Telemetry\MeterReadingReported;
+use App\Telemetry\MeterReadingRules;
+use App\Telemetry\MeterReadingSink;
+use AsyncAws\DynamoDb\DynamoDbClient;
+use AsyncAws\DynamoDb\Exception\ConditionalCheckFailedException;
+use Psr\Clock\ClockInterface;
+
+/**
+ * Stores a meter reading in DynamoDB (Task 020) with two CONDITIONAL writes and no transaction:
+ *
+ * 1. Put the reading only if its key does not exist yet (attribute_not_exists). The key is deterministic (station,
+ *    time, reading id), so a redelivered reading fails the condition: that is the idempotency check, no inbox table.
+ * 2. Update the station's LATEST item only if this reading is newer than the stored one. An older (out-of-order) or
+ *    repeated reading fails the condition and changes nothing, so "latest" never goes back in time.
+ *
+ * Step 2 also runs after a duplicate in step 1: if a consumer crashed between the two writes, the redelivery heals it.
+ * A failed condition costs a write but is not an error; anything else (network, throttling) is thrown, so the message
+ * is retried by the consumer.
+ */
+final class DynamoMeterReadingStore implements MeterReadingSink
+{
+    public function __construct(
+        private readonly DynamoDbClient $client,
+        private readonly TelemetryTable $table,
+        private readonly ClockInterface $clock,
+    ) {
+    }
+
+    public function store(MeterReadingReported $reading, string $consumer): bool
+    {
+        $measuredAt = MeterReadingRules::measuredAtUtc($reading);
+        $stationKey = TelemetryTable::stationKey($reading->stationId);
+        $measured = $measuredAt->format('Y-m-d\TH:i:s\Z');
+        $expiresAt = (string) $measuredAt->modify('+'.TelemetryTable::RETENTION_DAYS.' days')->getTimestamp();
+
+        try {
+            $this->client->putItem([
+                'TableName' => $this->table->name(),
+                'Item' => [
+                    'PK' => ['S' => $stationKey],
+                    'SK' => ['S' => TelemetryTable::readingKey($measuredAt, $reading->readingId)],
+                    'GSI1PK' => ['S' => TelemetryTable::dayShardKey($measuredAt, $reading->readingId)],
+                    'GSI1SK' => ['S' => $measured.'#'.$stationKey],
+                    'readingId' => ['S' => $reading->readingId],
+                    'stationId' => ['N' => (string) $reading->stationId],
+                    'meterWh' => ['N' => (string) $reading->meterWh],
+                    'measuredAt' => ['S' => $measured],
+                    'consumer' => ['S' => $consumer],
+                    'storedAt' => ['S' => $this->clock->now()->format(\DATE_ATOM)],
+                    TelemetryTable::TTL_ATTRIBUTE => ['N' => $expiresAt],
+                ],
+                'ConditionExpression' => 'attribute_not_exists(PK)',
+            ])->resolve();
+            $stored = true;
+        } catch (ConditionalCheckFailedException) {
+            $stored = false;
+        }
+
+        try {
+            $this->client->updateItem([
+                'TableName' => $this->table->name(),
+                'Key' => ['PK' => ['S' => $stationKey], 'SK' => ['S' => TelemetryTable::LATEST_SK]],
+                'UpdateExpression' => 'SET meterWh = :wh, measuredAt = :at, readingId = :id ADD updates :one',
+                'ConditionExpression' => 'attribute_not_exists(measuredAt) OR measuredAt < :at',
+                'ExpressionAttributeValues' => [
+                    ':wh' => ['N' => (string) $reading->meterWh],
+                    ':at' => ['S' => $measured],
+                    ':id' => ['S' => $reading->readingId],
+                    ':one' => ['N' => '1'],
+                ],
+            ])->resolve();
+        } catch (ConditionalCheckFailedException) {
+            // Not newer than what is stored: an out-of-order or repeated reading. Nothing to do.
+        }
+
+        return $stored;
+    }
+}

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\MessageHandler;
 
 use App\Message\Telemetry\MeterReadingReported;
-use App\Telemetry\MeterReadingStore;
+use App\Telemetry\MeterReadingSink;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
@@ -18,7 +18,7 @@ final class StoreMeterReadingHandler
 {
     public const string CONSUMER = 'messenger';
 
-    public function __construct(private readonly MeterReadingStore $store)
+    public function __construct(private readonly MeterReadingSink $store)
     {
     }
 

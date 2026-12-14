@@ -27,12 +27,13 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 017 | Session report reads the stored energy (`energy_wh`) | Done | PR #15 merged (squash), `2091657` on `main`; `composer ci` 565 tests; index widened by measurement; dev migrated | [017](features/017-report-reads-energy-wh.md) |
 | 018 | RabbitMQ event workflow behind a Messenger outbox relay (increment A) | Done | A1 merged (PR #17, `6564512`); A2–A4 (outbox, relay, consumers, retries, QA/CI, measurements) merged 2026-12-14 (PR #18, `d783b37`); user lab pending | [018](features/018-rabbitmq-event-workflow.md) |
 | 019 | Telemetry throughput: Messenger vs native consumer, prefetch, backpressure (Task 018 increment B) | In progress | Implemented and measured 2026-12-14, `composer ci` 596 tests, code-reviewed and fixed, PR #19 open; user lab pending | [019](features/019-telemetry-throughput.md) |
+| 020 | DynamoDB (Local) as the telemetry store: key design, GSI, conditional writes, API, experiments | In progress | Implemented and verified 2026-12-14, `composer ci` 611 tests, in review on `feature/task-020-dynamodb` (stacked on #19); user lab pending | [020](features/020-dynamodb-telemetry-store.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work (the report reads the stored `energy_wh` since Task 017), learning guides, CI; `composer ci` passes with 565 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: merge Task 019; labs of Tasks 018 and 019; DynamoDB (Task 020). Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: merge Task 019; labs of Tasks 018 and 019; DynamoDB (Task 020), then Redis (cache-aside, shared rate limiter). Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").

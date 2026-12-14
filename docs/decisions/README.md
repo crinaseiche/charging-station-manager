@@ -20,3 +20,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0014](0014-backward-compatibility-strategy.md) | Backward compatibility strategy for the API and the database | Accepted | 009 |
 | [0015](0015-rabbitmq-with-outbox-relay.md) | RabbitMQ for domain events behind a Messenger outbox relay | Accepted | 018 |
 | [0016](0016-telemetry-consumers-and-backpressure.md) | Telemetry consumers, prefetch and backpressure | Accepted | 019 |
+| [0017](0017-dynamodb-for-telemetry.md) | DynamoDB (Local) as the telemetry store | Accepted | 020 |

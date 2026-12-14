@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *
  * TELEMETRY_SKIP_STORE=1 turns storing off (experiment only: measures the broker side without the MySQL commit).
  */
-final class MeterReadingStore
+final class MeterReadingStore implements MeterReadingSink
 {
     public function __construct(
         private readonly Connection $connection,
@@ -28,21 +28,12 @@ final class MeterReadingStore
     ) {
     }
 
-    /**
-     * @return bool true if stored now, false if this reading was already stored
-     *
-     * @throws \InvalidArgumentException for a reading that can never be stored (retrying will not help)
-     */
     public function store(MeterReadingReported $reading, string $consumer): bool
     {
-        $measured = \DateTimeImmutable::createFromFormat(\DATE_ATOM, $reading->measuredAt);
-        if ($reading->stationId < 1 || $reading->meterWh < 0 || false === $measured) {
-            throw new \InvalidArgumentException(sprintf('Invalid meter reading %s: station %d, meter %d Wh, measured at "%s".', $reading->readingId, $reading->stationId, $reading->meterWh, $reading->measuredAt));
-        }
+        $measuredAt = MeterReadingRules::measuredAtUtc($reading);
         if ($this->skipStore) {
             return true;
         }
-        $measuredAt = $measured->setTimezone(new \DateTimeZone('UTC'));
 
         return 1 === $this->connection->executeStatement(
             'INSERT INTO meter_reading (reading_id, station_id, meter_wh, measured_at, consumer, stored_at)
