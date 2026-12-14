@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-12.
+Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-14.
 
 ## Tasks
 | Task | Title | Status | Evidence | Doc |
@@ -25,12 +25,13 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 015 | QA infrastructure: isolated QA stack and independent browser QA agent | Done | PR #8 merged, `37651cc` on `main`; sign-out CSRF bug found by the QA agent and fixed | [015](features/015-qa-infrastructure.md) |
 | 016 | Status filter on the sessions list; web page size 5 | Done | PR #12 merged, `0c1bedb` on `main`; `composer ci` 563 tests | [016](features/016-session-status-filter.md) |
 | 017 | Session report reads the stored energy (`energy_wh`) | Done | PR #15 merged (squash), `2091657` on `main`; `composer ci` 565 tests; index widened by measurement; dev migrated | [017](features/017-report-reads-energy-wh.md) |
+| 018 | RabbitMQ event workflow behind a Messenger outbox relay (increment A) | In progress | A1 (RabbitMQ service) implemented 2026-12-14, `composer ci` 565 tests, user lab done; pull request for review; branch `feature/task-018-rabbitmq` | [018](features/018-rabbitmq-event-workflow.md) |
 
 ## Current state and next step
 - On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work (the report reads the stored `energy_wh` since Task 017), learning guides, CI; `composer ci` passes with 565 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: no planned task; implementation paused for interview preparation. Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: Task 018 (RabbitMQ, increment A) in slices A1-A4; increment B (telemetry throughput) follows as its own task. Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").

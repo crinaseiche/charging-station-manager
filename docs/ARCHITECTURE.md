@@ -23,6 +23,7 @@ Versions are as of 2026-11-28; `composer.lock` and `compose.yaml` are authoritat
 ```
 Windows browser ──► 127.0.0.1:8080 ─► nginx ──FastCGI php:9000──► php-fpm ──► db:3306 (MySQL)
 DBeaver ─────────► 127.0.0.1:3307 ─────────────────────────────────────────►
+Windows browser ──► 127.0.0.1:15672 ─► rabbitmq (Management UI; AMQP rabbitmq:5672 inside app-network only)
 ```
 | Service | Image | Notes |
 |---|---|---|
@@ -31,6 +32,7 @@ DBeaver ─────────► 127.0.0.1:3307 ────────�
 | `db` | `mysql:8.4` | data in named volume `db_data` |
 | `worker` | same image as `php` | `messenger:consume async` (payments); restarts itself, recycled after 1 h / 128 MB ([ADR-0010](decisions/0010-asynchronous-payments-with-messenger.md)) |
 | `scheduler` | same image as `php` | `messenger:consume scheduler_default` (recurring jobs); exactly one instance ([ADR-0012](decisions/0012-stale-session-detection-and-scheduler.md)) |
+| `rabbitmq` | `rabbitmq:4.4-management-alpine` | message broker, data in named volume `rabbitmq_data`, fixed hostname (node `rabbit@rabbitmq`); **not used by the application yet** (Task 018, A1) |
 
 One bridge network `app-network` (services reach each other by name). Ports are published on `127.0.0.1` only. Startup order via health checks: `db` → `php` → `nginx`. See [ADR-0001](decisions/0001-docker-development-environment.md).
 
