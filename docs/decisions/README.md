@@ -18,4 +18,5 @@ Short records of significant technical decisions and why they were made. Open an
 | [0012](0012-stale-session-detection-and-scheduler.md) | Stale session detection with console command and Scheduler | Accepted | 007 |
 | [0013](0013-reporting-and-database-performance.md) | Reporting read model and database performance | Accepted | 008 |
 | [0014](0014-backward-compatibility-strategy.md) | Backward compatibility strategy for the API and the database | Accepted | 009 |
-| [0015](0015-rabbitmq-with-outbox-relay.md) | RabbitMQ for domain events behind a Messenger outbox relay | Proposed | 018 |
+| [0015](0015-rabbitmq-with-outbox-relay.md) | RabbitMQ for domain events behind a Messenger outbox relay | Accepted | 018 |
+| [0016](0016-telemetry-consumers-and-backpressure.md) | Telemetry consumers, prefetch and backpressure | Accepted | 019 |

@@ -249,6 +249,15 @@ docker compose --env-file .env.docker exec php php bin/console messenger:failed:
 docker compose --env-file .env.docker exec php php bin/console messenger:failed:retry <id> --transport=events_failed --force
 ```
 
+Telemetry experiment (Task 019, run with `--env=prod` so dev logging does not distort numbers):
+
+```bash
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:bench --mechanism=messenger --workers=4 --env=prod
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:bench --mechanism=native --prefetch=50 --skip-store --env=prod
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=12000 --env=prod   # overload: nacks
+docker compose --env-file .env.docker exec rabbitmq rabbitmqctl purge_queue telemetry.meter-readings            # clear the backlog
+```
+
 Notification outcomes depend on the station serial: `NOTIFY-FLAKY` fails twice then succeeds, `NOTIFY-DOWN` ends in `events_failed`, `NOTIFY-SLOW` takes 20 s. Run only **one** `relay`. Existing installs: after pulling Task 018, run the migrations. If you created `charging.events` during A2 step 1 (without the alternate exchange), delete that exchange once in the UI before starting the relay, or RabbitMQ refuses the new declaration (`PRECONDITION_FAILED`).
 
 The login user is created only on the first start, with an empty `rabbitmq_data` volume; changing the variables later does not change it (change the user in the UI instead). Do not remove the volume (`down -v`): it holds the broker's definitions and messages.

@@ -17,7 +17,7 @@ Short guides tied to **this** project's code (real files, real commands, real me
 | 11 | [legacy-code-and-compatibility.md](legacy-code-and-compatibility.md) | API evolution, expand/backfill/contract migration, safe refactoring |
 | 12 | [secure-ai-assisted-development.md](secure-ai-assisted-development.md) | sandbox, permissions, independent review, threats and controls |
 | 13 | [pagination-and-search.md](pagination-and-search.md) | offset vs cursor, deterministic sorting, COUNT cost, filesort, leading-wildcard LIKE, sharing the repository and DTO between web and API |
-| 14 | [rabbitmq-and-event-driven.md](rabbitmq-and-event-driven.md) | broker vocabulary, exchanges and bindings, dual write, outbox and relay, confirms vs acks, idempotent consumers; hands-on lab (Task 018) |
+| 14 | [rabbitmq-and-event-driven.md](rabbitmq-and-event-driven.md) | broker vocabulary, exchanges and bindings, dual write, outbox and relay, confirms vs acks, idempotent consumers; prefetch, competing consumers, backpressure; hands-on labs (Tasks 018, 019) |
 
 Decisions and the "why": [../decisions/README.md](../decisions/README.md). What exists and what was verified: [../features/](../features/) and [../ROADMAP.md](../ROADMAP.md).
 

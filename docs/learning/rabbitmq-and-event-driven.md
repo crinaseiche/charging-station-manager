@@ -73,12 +73,21 @@ Start everything: `docker compose --env-file .env.docker up -d --wait relay even
 7. **Retries and the dead-letter queue.** `--serial=ST-NOTIFY-FLAKY-1`: two failures, then a receipt (logs: retry #1, #2). `--serial=ST-NOTIFY-DOWN-1`: 4 attempts, then `exec php php bin/console messenger:failed:show --transport=events_failed` lists it with its error. Repair the station in the browser (`/stations/{id}/edit`, rename to `ST-FIXED-1`), then `messenger:failed:retry <id> --transport=events_failed --force`: one receipt, analytics unchanged.
 8. **Throughput (A4).** `stop relay events-analytics events-notifications`; `app:sim:sessions --count=2000`; run `app:events:measure relay --count=2000` in one terminal and `start relay` in another. Then the same for `analytics` with one consumer, and with `up -d --scale events-analytics=3` (competing consumers: each message goes to one of them). Results: [Task 018](../features/018-rabbitmq-event-workflow.md#verification).
 
+## Lab B: telemetry throughput and backpressure (Task 019)
+New terms: **prefetch** (how many unacknowledged messages the broker pushes to one consumer ahead of time), **competing consumers** (several workers on one queue, each message goes to one of them), **backpressure** (the system telling a producer to slow down instead of buffering without limit). Run with `--env=prod`; results in the [feature doc](../features/019-telemetry-throughput.md).
+1. `app:telemetry:bench --mechanism=messenger --workers=1 --skip-store`, then `--workers=4`: broker-only throughput scales with workers because each `basic.get` waits for one round trip.
+2. `--mechanism=native --prefetch=1`, then `--prefetch=50`: same single process, an order of magnitude faster. While it runs, Management UI → Queues → `telemetry.meter-readings`: *Consumers* is 1 and *Unacked* ≈ the prefetch; with Messenger *Consumers* stays 0.
+3. Repeat 1–2 without `--skip-store`: everything collapses to a few hundred/s. The bottleneck moved to MySQL (one commit per reading).
+4. Backpressure: `app:telemetry:publish --count=12000` with no worker: about 2000 "rejected" (broker nacks). UI: the queue stops at 10 001. Then `rabbitmqctl purge_queue telemetry.meter-readings`.
+
 ## Behaviour worth knowing (verified here)
 - Symfony's AMQP receiver polls with `basic.get`; no prefetch, one round trip per message (increment B looks at this).
 - A message redelivered after a crash is *not* processed straight away: Symfony rejects it into the retry path, so a message that keeps crashing workers ends in `events_failed` instead of looping.
 - Every retry delay creates a temporary queue `delay_<exchange>_<queue>_<ms>_retry` (with jitter, many of them); they expire on their own.
 - The relay serializes the `TransportNamesStamp` into a message header; harmless, visible in the UI.
 - `events_failed` is a MySQL queue because the AMQP receiver cannot list messages (`failed:show` would be blind).
+- A Messenger worker is invisible in `list_consumers`; a forgotten one silently steals messages from an experiment.
+- A quorum queue with `x-max-length` + `reject-publish` accepts one message past the limit, then nacks; `list_queues` counts can lag a few seconds.
 
 ## SQS/SNS equivalent (comparison only)
 | Here (RabbitMQ) | AWS |
@@ -89,6 +98,8 @@ Start everything: `docker compose --env-file .env.docker up -d --wait relay even
 | alternate exchange | none needed: SNS without a matching subscription just drops (monitor `NumberOfNotificationsFilteredOut`) |
 | publisher confirms | the `SendMessage`/`Publish` HTTP response |
 | inbox for duplicates | still needed (standard queues are at-least-once; FIFO dedups only within 5 min per `MessageDeduplicationId`) |
+| prefetch window (`basic.qos`) | up to 10 messages per `ReceiveMessage`; no push |
+| `x-max-length` + reject-publish (nack) | no length limit: SQS buffers (up to 14 days); backpressure is the consumer-lag alarm, not a refusal |
 | ordering: none | FIFO queues + `MessageGroupId` (lower throughput) |
 | outbox + relay | still needed: the dual write is the same problem |
 Symfony: `symfony/amazon-sqs-messenger` (long polling, batches of up to 10 per `ReceiveMessage`).
