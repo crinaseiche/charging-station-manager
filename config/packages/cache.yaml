@@ -1,3 +1,18 @@
+parameters:
+    # 1 s connect and read timeouts: if Redis hangs, requests fail open after 1 s instead of the 30/60 s defaults.
+    app.redis_dsn: '%env(REDIS_URL)%?timeout=1&read_timeout=1'
+
+services:
+    # The Redis connection of every Redis cache pool (lazy: opened on first use). Tagged kernel.reset so Messenger's
+    # ResetServicesListener drops it after each message: a long-running worker must not keep a dead connection. After a
+    # failed reconnect (e.g. while the redis container was down) phpredis answers "went away" for good on that object;
+    # found on the dev stack, see tests/Cache/RedisWorkerReconnectTest.php. Web requests are unaffected (new per request).
+    app.redis_connection:
+        class: Symfony\Component\Cache\Traits\RedisProxy
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%app.redis_dsn%', { lazy: true }]
+        tags: [{ name: kernel.reset, method: resetLazyObject }]
+
 framework:
     cache:
         # Unique name of your app: used to compute stable namespaces for cache keys.
@@ -5,8 +20,8 @@ framework:
 
         # The "app" cache stays on the filesystem (per server): it holds nothing that must be shared.
         # Redis (Task 021, ADR-0018) holds what every app instance must see the same way.
-        # 1 s connect and read timeouts: if Redis hangs, requests fail open after 1 s instead of the 30/60 s defaults.
-        default_redis_provider: '%env(REDIS_URL)%?timeout=1&read_timeout=1'
+        # The shared, resettable connection defined above.
+        default_redis_provider: app.redis_connection
 
         pools:
             # Cache-aside copy of the session report (App\Report\CachedSessionReports). Tag-aware so one tag
@@ -21,10 +36,11 @@ framework:
                 adapter: cache.adapter.redis
 
 when@test:
+    parameters:
+        # Redis database 1: tests never write into the development data (database 0).
+        app.redis_dsn: '%env(REDIS_URL)%/1?timeout=1&read_timeout=1'
     framework:
         cache:
-            # Redis database 1: tests never write into the development data (database 0).
-            default_redis_provider: '%env(REDIS_URL)%/1?timeout=1&read_timeout=1'
             pools:
                 # Tests must not see each other's cached reports: an in-memory pool, empty after every kernel reboot.
                 # The Redis behaviour itself is tested in tests/Report/CachedSessionReportsTest.php.

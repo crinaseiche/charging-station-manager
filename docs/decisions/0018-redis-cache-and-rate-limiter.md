@@ -16,6 +16,7 @@ The session report runs two aggregate queries on every request, with the same in
 
 ## Consequences
 - A Redis outage must not take the API down: the cache falls back to MySQL, both limiters fail open (logged). Login throttling stays lock-free (`lock_factory: null`, as before): Symfony checks it on every bearer-token request, and with a lock a Redis outage made every API call a 500 (found by a test). Connect and read timeouts of 1 s make fail-open fast. Availability over strict limiting.
+- Workers: the shared connection (`app.redis_connection`) is reset after every message, so a worker recovers from an outage without a restart (a dead phpredis connection never recovers by itself; found on the dev stack after the merge).
 - Reports may be up to 5 minutes stale for payment status changes, about 1 s for new sessions while the consumers run.
 - One more stateful service to operate; a single Redis node is a single point of failure for limiting (not for correctness).
 - Latest telemetry stays in DynamoDB: no second copy to invalidate.
