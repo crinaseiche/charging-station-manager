@@ -25,7 +25,8 @@ use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
  * count the same requests; each check runs under a Redis lock, so two parallel requests cannot both take the last token.
  *
  * Fail open: if Redis (lock or state) is unreachable, the request is allowed and a warning logged. Availability of
- * the API matters more than exact limiting; the login throttle stays the defence against password guessing.
+ * the API matters more than exact limiting. Login throttling keeps its state in the same Redis, so during an outage
+ * password guessing is not throttled either: a documented trade-off (ADR-0018).
  */
 final class ApiRateLimitListener
 {
@@ -77,6 +78,7 @@ final class ApiRateLimitListener
         $event->getResponse()->headers->add([
             'X-RateLimit-Limit' => (string) $limit->getLimit(),
             'X-RateLimit-Remaining' => (string) $limit->getRemainingTokens(),
+            // Unix time at which the next token is available (now if one is left), not when the bucket is full again.
             'X-RateLimit-Reset' => (string) $limit->getRetryAfter()->getTimestamp(),
         ]);
     }

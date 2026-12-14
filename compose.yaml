@@ -251,7 +251,8 @@ services:
   # Redis (Task 021, ADR-0018): report cache (cache-aside), rate limiter state and locks, shared by every app instance.
   # No host port: use `docker compose --env-file .env.docker exec redis redis-cli` (REDISCLI_AUTH supplies the password).
   #   appendonly + everysec  persistence: the limiter state survives a restart, at most ~1 s of writes lost
-  #   maxmemory-policy volatile-lru  only keys WITH a TTL are evicted (every key the app writes has one)
+  #   maxmemory-policy volatile-lru  only keys WITH a TTL are evicted: every key the app writes has one, except the
+  #                                  tag sets of the report cache, which must never be evicted
   redis:
     image: redis:8.6-alpine
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\" --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy volatile-lru"]
@@ -326,6 +327,8 @@ services:
         aliases: [php]
     depends_on:
       db-qa:
+        condition: service_healthy
+      redis-qa:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong"]
@@ -433,6 +436,8 @@ services:
         condition: service_healthy
       rabbitmq-qa:
         condition: service_healthy
+      redis-qa:
+        condition: service_healthy
 
   events-qa:
     <<: *qa-worker
@@ -442,6 +447,8 @@ services:
       db-qa:
         condition: service_healthy
       rabbitmq-qa:
+        condition: service_healthy
+      redis-qa:
         condition: service_healthy
 
   nginx-qa:

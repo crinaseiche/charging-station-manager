@@ -50,12 +50,3 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
-    # Task 021: login throttling fails open when Redis is unreachable (App\RateLimit\FailOpenRequestRateLimiter).
-    app.login_throttling.api.fail_open:
-        class: App\RateLimit\FailOpenRequestRateLimiter
-        decorates: security.login_throttling.api.limiter
-        arguments: ['@.inner']
-    app.login_throttling.main.fail_open:
-        class: App\RateLimit\FailOpenRequestRateLimiter
-        decorates: security.login_throttling.main.limiter
-        arguments: ['@.inner']

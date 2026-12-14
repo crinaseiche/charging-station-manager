@@ -115,7 +115,7 @@ final class RedisLabCommand extends Command
         $hitMs = (hrtime(true) - $started) / 1e6 / $hits;
 
         $redis = $this->redis();
-        $keys = $redis->keys('*session-report.*'); // the reports; the tag set "session-report" itself has no TTL
+        $keys = $this->scanKeys('*session-report.*'); // the reports; the tag set "session-report" itself has no TTL
         $ttl = [] === $keys ? -2 : $redis->ttl($keys[0]);
 
         $this->reports->invalidate();
@@ -236,11 +236,30 @@ final class RedisLabCommand extends Command
 
     private function deleteKeys(string $pattern): void
     {
-        $redis = $this->redis();
-        $keys = $redis->keys($pattern);
-        if (\is_array($keys) && [] !== $keys) {
-            $redis->del($keys);
+        $keys = $this->scanKeys($pattern);
+        if ([] !== $keys) {
+            $this->redis()->del($keys);
         }
+    }
+
+    /**
+     * SCAN, not KEYS: KEYS walks the whole keyspace in one blocking command; SCAN does it in small steps.
+     *
+     * @return list<string>
+     */
+    private function scanKeys(string $pattern): array
+    {
+        $redis = $this->redis();
+        $found = [];
+        $cursor = null;
+        do {
+            $batch = $redis->scan($cursor, $pattern, 100);
+            if (\is_array($batch)) {
+                array_push($found, ...array_values(array_filter($batch, 'is_string')));
+            }
+        } while (0 !== $cursor && null !== $cursor);
+
+        return $found;
     }
 
     private function intOption(InputInterface $input, string $name, int $min, int $max): ?int

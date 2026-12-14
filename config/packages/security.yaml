@@ -40,10 +40,13 @@ security:
             access_token:
                 token_handler: App\Security\ApiTokenHandler
                 failure_handler: App\Security\ApiProblemSecurityHandler
-            # Brute-force protection: 5 failed logins per e-mail + IP in 5 minutes, then HTTP 429.
+            # Brute-force protection: 5 failed logins per e-mail + IP in 5 minutes, then HTTP 429. State in Redis
+            # (cache.rate_limiter), shared by all instances. lock_factory null keeps it lock-free as before Task 021:
+            # Symfony checks this limiter on every bearer-token request, and a lock would add Redis round trips there.
             login_throttling:
                 max_attempts: 5
                 interval: '5 minutes'
+                lock_factory: null
 
         # Web interface and Swagger UI: session cookie after a login form.
         main:
@@ -63,6 +66,7 @@ security:
             login_throttling:
                 max_attempts: 5
                 interval: '5 minutes'
+                lock_factory: null
 
     # Coarse rules by URL and method, checked before the controller runs. Only the FIRST matching rule applies,
     # so the specific rules come first. Finer rules (one object, for example a station) are voters.

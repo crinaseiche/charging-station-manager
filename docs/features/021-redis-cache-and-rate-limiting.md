@@ -17,7 +17,7 @@ A focused, practical Redis task (local Docker only): cache-aside with invalidati
 | Latest telemetry per station | **not built** | DynamoDB already answers it with one GetItem (Task 020); a Redis copy would be a second cache to invalidate for no measured need |
 
 ## Design
-- `redis` service (`redis:8.6-alpine`, AOF `everysec`, `maxmemory 128mb`, `maxmemory-policy volatile-lru`: only keys with a TTL may be evicted; all our keys have one). Password from `REDIS_PASSWORD` (synthetic default). QA: `redis-qa` in memory; CI service.
+- `redis` service (`redis:8.6-alpine`, AOF `everysec`, `maxmemory 128mb`, `maxmemory-policy volatile-lru`: only keys with a TTL may be evicted; all our keys have one except the tag sets, which must stay). Password from `REDIS_PASSWORD` (synthetic default). QA: `redis-qa` in memory; CI service.
 - PHP `ext-redis` (phpredis, PECL) in the image. New Composer dependency: `symfony/lock` (the rate limiter needs a lock to be correct across instances).
 - **Cache-aside:** pool `cache.reports` (Redis, tag-aware, default lifetime 300 s). `CachedSessionReports::reportFor()` resolves the period, then `$cache->get(key, compute)`: a miss computes from MySQL and stores, a hit returns the copy. Key = period + grouping. Invalidation: tag `session-report`, invalidated by a new handler on the analytics queue when `SessionCompleted` arrives (event-driven, about 1 s after the stop); the TTL bounds staleness for everything else (payment status, consumer down).
 - **Rate limiting:** pool `cache.rate_limiter` on Redis (used by the existing login throttling and the new limiter), locks from `lock.factory` on Redis. `api_requests`: token bucket 120 per minute per user id, burst 120, checked by a request listener on `/api/v1` after authentication → 429 + `Retry-After`, `X-RateLimit-*` headers. Fail open when Redis is unreachable.
@@ -27,7 +27,7 @@ A focused, practical Redis task (local Docker only): cache-aside with invalidati
 ## Implementation summary
 - `redis` service (`redis:8.6-alpine`, AOF everysec, `maxmemory 128mb`, `volatile-lru`, password via `REDISCLI_AUTH`, volume `redis_data`, no host port); `redis-qa` in memory; CI service. phpredis 6.3.0 in the PHP image; `symfony/lock` 7.4 (Redis store via `LOCK_DSN`).
 - `config/packages/cache.yaml` (pools `cache.reports` tag-aware 300 s, `cache.rate_limiter`), `rate_limiter.yaml` (`api_requests`), `lock.yaml`; tests use Redis database 1 and an in-memory `cache.reports`.
-- `App\Report\CachedSessionReports` (cache-aside, used by the API and web report; `X-Cache: HIT|MISS` on the API), `InvalidateReportCacheHandler` (on `events_analytics`, next to the projection), `ApiRateLimitListener`, `App\RateLimit\FailOpenRequestRateLimiter` (decorates both login throttling limiters).
+- `App\Report\CachedSessionReports` (cache-aside, used by the API and web report; `X-Cache: HIT|MISS` on the API), `InvalidateReportCacheHandler` (on `events_analytics`, next to the projection), `ApiRateLimitListener`; login throttling with `lock_factory: null`; Redis DSNs with `timeout=1&read_timeout=1`.
 - `app:redis:lab cache|rate-limit|atomic`. Docs: ADR-0018, [learning guide](../learning/redis.md) with comparisons and Q&A.
 - Tests: `CachedSessionReportsTest` (5), `ApiRateLimitTest` (3), `SharedRateLimiterTest` (2), `ApiRateLimitFailOpenTest` (2); group `redis` skips without Redis unless `REQUIRE_REDIS_TESTS=1` (CI).
 
@@ -42,12 +42,14 @@ A focused, practical Redis task (local Docker only): cache-aside with invalidati
 | `atomic`, 4 × 500 | GET+SET 735 of 2000 (1265 lost), `INCR` 2000, lock 2000 (1.3 s vs 0.2 s) |
 | same, 8 × 500 | GET+SET 962 of 4000, `INCR` 4000, lock 4000 (2.5 s vs 0.3 s); times include starting the PHP processes |
 | event-driven invalidation | report cached → `app:sim:sessions --count=1` → key gone within 4 s (after restarting the consumer, see below) |
+| Redis hanging (unroutable address, connect) | 30.03 s with the defaults, 1.00 s with `timeout=1` |
 | Redis unreachable (tests, closed port) | API 200 without limit headers; login works, 6 wrong passwords not throttled; report computed from MySQL |
 
-Findings: (1) login throttling peeks at its limiter on every bearer-token request, so a Redis outage made every API call a 500 (`LockAcquiringException`), fixed with the decorator; (2) the running analytics worker ignored the new handler until restarted; (3) the first tests wrote into the dev Redis (database 0), now database 1, leftovers removed.
+Findings: (1) login throttling peeks at its limiter on every bearer-token request, so a Redis outage made every API call a 500 (`LockAcquiringException`); first fixed with a decorator, after the review by `lock_factory: null` (lock-free, as before Task 021); (2) the running analytics worker ignored the new handler until restarted; (3) the first tests wrote into the dev Redis (database 0), now database 1, leftovers removed.
 
 ## Known limitations / follow-ups
-- Not measured: report latency under concurrent load, the limiter's overhead per request (login throttling + `api_requests` = several Redis round trips and two locks per API call), a real `stop redis` outage on the dev stack.
+- Not measured: report latency under concurrent load, the limiter's overhead per request (login throttling + `api_requests` = several Redis round trips and one lock per API call), a real `stop redis` outage on the dev stack.
 - Fail open: during a Redis outage neither login nor API calls are throttled. Single Redis node: no HA; cache and limiter share one instance and one eviction policy.
 - Cache-aside race: a report computed from pre-commit data can be stored after the invalidation and stay stale up to 300 s. Payment changes are not announced: paid amounts may be 300 s old.
+- Cached reports outlive a deploy for up to 300 s (`cache:clear` does not clear Redis pools): run `cache:pool:invalidate-tags session-report` after a change to the report. `X-RateLimit-Reset` is the Unix time of the next free token, not of a full bucket.
 - The web report shows no hit/miss marker. Latest telemetry is not cached (DynamoDB GetItem suffices).

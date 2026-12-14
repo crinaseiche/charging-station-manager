@@ -16,12 +16,12 @@ GET /api/v1/reports/sessions ─► CachedSessionReports ─► Redis GET  ─�
                                         └──miss──► SessionReportService (2 SQL aggregates) ─► Redis SET EX 300 + tag
 POST stop ─► outbox ─► relay ─► RabbitMQ ─► events-analytics: InvalidateReportCacheHandler ─► invalidateTags(session-report)
 every authenticated /api/v1 call ─► ApiRateLimitListener ─► token bucket "user-<id>" in Redis, under a Redis lock ─► 429 + Retry-After
-login throttling (existing, Task 012) ─► same Redis pool, now shared by every instance; fails open (FailOpenRequestRateLimiter)
+login throttling (existing, Task 012) ─► same Redis pool, now shared by every instance; lock-free (`lock_factory: null`), fails open
 ```
 Who does what: **Redis** stores keys with TTL and executes commands atomically. **Symfony** provides the cache pools (`RedisTagAwareAdapter`, tags), the RateLimiter component (policies, storage, lock) and the Lock component (`RedisStore`). **We** chose what to cache, the key, the invalidation event, the limits and the failure behaviour.
 
 ## Labs
-1. **Cache-aside.** `docker compose --env-file .env.docker exec php php bin/console app:redis:lab cache`. Observe miss vs hit time, the TTL (300 s) and that invalidation forces a miss. Then call the report API twice and compare the `X-Cache` header.
+1. **Cache-aside.** `docker compose --env-file .env.docker exec php php bin/console app:redis:lab cache`. Observe miss vs hit time, the TTL (300 s) and that invalidation forces a miss. (It also clears the real dev report cache: harmless.) Then call the report API twice and compare the `X-Cache` header.
 2. **Event-driven invalidation.** Run the lab once (a report stays cached), check `exec redis redis-cli --scan --pattern "*session-report.*"`, run `app:sim:sessions --count=1`, wait 2-4 s, scan again: the key is gone.
 3. **Shared limit.** `app:redis:lab rate-limit --workers=8`: 8 processes = 8 app instances, limit 50.
 4. **Atomicity.** `app:redis:lab atomic --workers=8`: GET+SET vs `INCR` vs a lock.
@@ -29,7 +29,8 @@ Who does what: **Redis** stores keys with TTL and executes commands atomically. 
 6. **Outage.** `stop redis`, call the report API with a token: it should still answer (fail open; the report comes from MySQL), with no `X-RateLimit-*` headers. `start redis`. Verified so far by tests against a closed port (`ApiRateLimitFailOpenTest`, `CachedSessionReportsTest`), not yet by stopping the container: this is your exercise.
 
 ## Behaviour worth knowing (verified here)
-- Symfony's login throttling peeks at its limiter on **every** authentication of the firewall, bearer tokens included. With Redis down that made every API call a 500 until a fail-open decorator was added (found by a test).
+- Symfony's login throttling peeks at its limiter on **every** authentication of the firewall, bearer tokens included. With a lock (the default once symfony/lock is installed), a Redis outage made every API call a 500 (found by a test); `lock_factory: null` keeps it lock-free, as before.
+- Default phpredis timeouts are 30 s (connect) and 60 s (read): a hanging Redis held a request 30.03 s, with `?timeout=1&read_timeout=1` 1.00 s. Fail-open is only as fast as the timeout.
 - Long-running workers keep the code they started with: the new invalidation handler ran only after `restart events-analytics`. Deploys must restart workers (`messenger:stop-workers`).
 - Tag sets of `RedisTagAwareAdapter` have no TTL: the eviction policy must be `noeviction` or `volatile-*` (an `allkeys-*` policy could evict a tag set and break invalidation).
 - Tests use Redis database 1 so they never touch development data (database 0).
@@ -53,7 +54,7 @@ Who does what: **Redis** stores keys with TTL and executes commands atomically. 
 ## Interview questions (short answers)
 **1. Why cache the report and not everything?** It is two aggregate queries per request with repeated inputs, and a few minutes of staleness is acceptable for a report. Entities that change on every request would only add invalidation work.
 
-**2. How does cache-aside work and what can go wrong?** Read cache → miss → load DB → write cache with TTL. Races: a reader computes from old data while a writer invalidates, then stores the old result: stale until the TTL. Stampede: many misses at once all hit the DB (Symfony's `get()` uses early expiration and a lock per key to reduce it).
+**2. How does cache-aside work and what can go wrong?** Read cache → miss → load DB → write cache with TTL. Races: a reader computes from old data while a writer invalidates, then stores the old result: stale until the TTL. Stampede: many misses at once all hit the DB (Symfony's `get()` recomputes probabilistically before expiry and serialises computation with local `flock` files: per server, not across instances).
 
 **3. How do you invalidate?** Event-driven: the `SessionCompleted` event (already on RabbitMQ) triggers `invalidateTags`. Tags remove every period/grouping at once. The TTL is the safety net for changes no event announces (a payment succeeding later) and for missed events.
 
@@ -65,9 +66,9 @@ Who does what: **Redis** stores keys with TTL and executes commands atomically. 
 
 **7. How do you build a distributed lock?** `SET key token NX PX ttl`; release only if the value is still your token (Lua). The TTL frees it when the holder dies. Symfony Lock's `RedisStore` does this. Caveat: a single Redis node is a single point of failure; a lock is safe only within its TTL.
 
-**8. What happens when Redis is down?** Here: fail open. Reports come from MySQL (the adapter logs and computes), the API limiter and login throttling allow requests. Trade-off: no throttling during the outage. The alternative, fail closed, takes the API down with the cache.
+**8. What happens when Redis is down?** Here: fail open. Reports come from MySQL (the adapter logs and computes), the API limiter and login throttling allow requests after at most the 1 s timeout. Trade-off: no throttling, including password guessing, during the outage; failing closed only for password logins would be the stricter option. The alternative, fail closed, takes the API down with the cache.
 
-**9. Persistence and eviction choices?** AOF `everysec`: limiter state survives a restart, at most ~1 s lost. `volatile-lru` with `maxmemory 128mb`: only keys with TTL are evicted; all our keys have one, tag sets must not be evicted.
+**9. Persistence and eviction choices?** AOF `everysec`: limiter state survives a restart, at most ~1 s lost. `volatile-lru` with `maxmemory 128mb`: only keys with TTL are evicted; all our keys have one except the tag sets, which must not be evicted.
 
 **10. Redis vs DynamoDB for "latest reading per station"?** DynamoDB already answers it with one GetItem by key; a Redis copy would add a second store to keep in sync. Redis would fit if the read rate were far higher than DynamoDB's cost or latency allows.
 
