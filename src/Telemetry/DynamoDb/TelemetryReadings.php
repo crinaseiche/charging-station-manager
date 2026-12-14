@@ -6,6 +6,7 @@ namespace App\Telemetry\DynamoDb;
 
 use AsyncAws\DynamoDb\DynamoDbClient;
 use AsyncAws\DynamoDb\ValueObject\AttributeValue;
+use Psr\Clock\ClockInterface;
 
 /**
  * Read side of the telemetry table (Task 020). Every method is ONE access pattern and uses Query or GetItem on a
@@ -16,17 +17,23 @@ use AsyncAws\DynamoDb\ValueObject\AttributeValue;
  */
 final class TelemetryReadings
 {
-    private const string SORT_KEY_PATTERN = '/^READING#\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z#[A-Za-z0-9-]{1,64}$/';
+    private const string TIME = '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z';
+    /** Cursor content: the sort key of the last item returned, then the range of the FIRST page (lower, upper). */
+    private const string CURSOR_PATTERN = '/^(READING#'.self::TIME.'#[A-Za-z0-9-]{1,36})\|(READING#'.self::TIME.')\|(READING#'.self::TIME.'#~)$/';
 
     public function __construct(
         private readonly DynamoDbClient $client,
         private readonly TelemetryTable $table,
+        private readonly ClockInterface $clock,
     ) {
     }
 
     /**
      * AP1. The cursor is opaque to clients: the sort key of the last item returned (DynamoDB's LastEvaluatedKey without
      * the partition key, which comes from the station in the URL, so a cursor can never read another station).
+     * The cursor also carries the range of the first page, and a request with a cursor uses THAT range: without it a
+     * default window ("the last 24 hours") would move between two requests and a valid cursor could fall outside it.
+     * Expired items (TTL) are filtered out: AWS deletes them only eventually, up to days later.
      *
      * @throws InvalidCursorException
      */
@@ -46,12 +53,15 @@ final class TelemetryReadings
             'Limit' => $limit,
         ];
         if (null !== $cursor) {
-            $sortKey = $this->decodeCursor($cursor);
-            if ($sortKey < $lower || $sortKey > $upper) {
-                throw new InvalidCursorException('The cursor does not belong to this time range.');
-            }
+            [$sortKey, $lower, $upper] = $this->decodeCursor($cursor);
+            $input['ExpressionAttributeValues'][':from'] = ['S' => $lower];
+            $input['ExpressionAttributeValues'][':to'] = ['S' => $upper];
             $input['ExclusiveStartKey'] = ['PK' => ['S' => $stationKey], 'SK' => ['S' => $sortKey]];
         }
+        // Applied AFTER Limit (DynamoDB filters what it read), so a page may hold fewer than $limit items.
+        $input['FilterExpression'] = 'attribute_not_exists(#expires) OR #expires > :now';
+        $input['ExpressionAttributeNames'] = ['#expires' => TelemetryTable::TTL_ATTRIBUTE];
+        $input['ExpressionAttributeValues'][':now'] = ['N' => (string) $this->clock->now()->getTimestamp()];
 
         $result = $this->client->query($input);
         $items = [];
@@ -60,7 +70,7 @@ final class TelemetryReadings
             $items[] = self::reading($item);
         }
         $last = $result->getLastEvaluatedKey();
-        $next = isset($last['SK']) ? $this->encodeCursor((string) $last['SK']->getS()) : null;
+        $next = isset($last['SK']) ? $this->encodeCursor((string) $last['SK']->getS(), $lower, $upper) : null;
 
         return new ReadingPage($items, $next);
     }
@@ -103,7 +113,7 @@ final class TelemetryReadings
                 'TableName' => $this->table->name(),
                 'IndexName' => TelemetryTable::GSI1,
                 'KeyConditionExpression' => 'GSI1PK = :day',
-                'ExpressionAttributeValues' => [':day' => ['S' => 'DAY#'.$day->format('Y-m-d').'#'.$shard]],
+                'ExpressionAttributeValues' => [':day' => ['S' => 'DAY#'.$day->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d').'#'.$shard]],
                 'Select' => 'COUNT',
             ];
             $count = 0;
@@ -132,19 +142,30 @@ final class TelemetryReadings
         ];
     }
 
-    private function encodeCursor(string $sortKey): string
+    private function encodeCursor(string $sortKey, string $lower, string $upper): string
     {
-        return rtrim(strtr(base64_encode($sortKey), '+/', '-_'), '=');
+        return rtrim(strtr(base64_encode($sortKey.'|'.$lower.'|'.$upper), '+/', '-_'), '=');
     }
 
-    /** @throws InvalidCursorException */
-    private function decodeCursor(string $cursor): string
+    /**
+     * Strict: any change that breaks the format or puts the position outside its range is refused. A cursor can only
+     * ever address the caller's own station (the partition key is not in it).
+     *
+     * @return array{0: string, 1: string, 2: string} sort key, lower bound, upper bound
+     *
+     * @throws InvalidCursorException
+     */
+    private function decodeCursor(string $cursor): array
     {
         $decoded = base64_decode(strtr($cursor, '-_', '+/'), true);
-        if (false === $decoded || 1 !== preg_match(self::SORT_KEY_PATTERN, $decoded)) {
+        if (false === $decoded || 1 !== preg_match(self::CURSOR_PATTERN, $decoded, $parts)) {
+            throw new InvalidCursorException('The cursor is invalid.');
+        }
+        [, $sortKey, $lower, $upper] = $parts;
+        if ($lower > $upper || $sortKey < $lower || $sortKey > $upper) {
             throw new InvalidCursorException('The cursor is invalid.');
         }
 
-        return $decoded;
+        return [$sortKey, $lower, $upper];
     }
 }

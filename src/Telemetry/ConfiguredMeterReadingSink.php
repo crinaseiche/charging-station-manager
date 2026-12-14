@@ -36,7 +36,7 @@ final class ConfiguredMeterReadingSink implements MeterReadingSink
         return match ($this->sink) {
             'mysql' => $this->mysql->store($reading, $consumer),
             'dynamodb' => $this->dynamodb->store($reading, $consumer),
-            // A LogicException, not InvalidArgumentException: a misconfiguration must be retried, not dropped.
+            // A LogicException, not InvalidArgumentException: Messenger then retries instead of treating the reading as invalid.
             default => throw new \LogicException(sprintf('TELEMETRY_SINK must be one of %s, "%s" given.', implode(', ', self::SINKS), $this->sink)),
         };
     }

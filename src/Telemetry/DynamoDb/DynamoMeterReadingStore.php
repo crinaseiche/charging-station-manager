@@ -20,8 +20,8 @@ use Psr\Clock\ClockInterface;
  *    repeated reading fails the condition and changes nothing, so "latest" never goes back in time.
  *
  * Step 2 also runs after a duplicate in step 1: if a consumer crashed between the two writes, the redelivery heals it.
- * A failed condition costs a write but is not an error; anything else (network, throttling) is thrown, so the message
- * is retried by the consumer.
+ * A failed condition costs a write but is not an error; anything else (network, throttling) is thrown: Messenger retries
+ * the message (telemetry transport); the native consumer of Task 019 rejects it without requeue, so it is lost there.
  */
 final class DynamoMeterReadingStore implements MeterReadingSink
 {

@@ -14,7 +14,7 @@ Everything here runs against **DynamoDB Local** in Docker: the same API as AWS, 
 ## Design: access patterns first
 MySQL design starts from entities and normalises; DynamoDB design starts from the questions and shapes the keys so each question is one Query or GetItem.
 ```
-AP1 station's readings in a range ─► Query  PK=STATION#7  SK BETWEEN READING#<from> AND READING#<to>~
+AP1 station's readings in a range ─► Query  PK=STATION#7  SK BETWEEN READING#<from> AND READING#<to>#~
 AP2 station's latest reading      ─► GetItem PK=STATION#7 SK=LATEST          (ConsistentRead optional)
 AP3 all readings of one day       ─► Query  GSI1PK=DAY#2026-12-14#0 … #3     (4 write shards)
 AP4 store once, latest forward    ─► PutItem attribute_not_exists(PK) + UpdateItem measuredAt < :new
@@ -24,7 +24,7 @@ Code: `src/Telemetry/DynamoDb/TelemetryTable.php` (keys), `DynamoMeterReadingSto
 ## Labs
 Run from the project folder; each `app:dynamodb:lab` experiment uses its own `lab-*` table.
 1. **Store through RabbitMQ.** `app:dynamodb:setup`, `app:telemetry:publish --count=200`, then `exec -e TELEMETRY_SINK=dynamodb php ... app:telemetry:consume-native --idle=3`. Observe "200 stored". The duplicate case (same reading twice → stored once) is shown by the test `testAReadingIsStoredOnceUnderItsCompositeKey` in `tests/Telemetry/DynamoMeterReadingStoreTest.php`.
-2. **API pagination.** Create a station with id 1 (web UI), get a token, call `/api/v1/stations/1/readings?limit=5`, then pass `nextCursor` back. Change one character of the cursor: 400. Observe there is no page number and no total.
+2. **API pagination.** Create a station with id 1 (web UI), get a token, call `/api/v1/stations/1/readings?limit=5`, then pass `nextCursor` back (the cursor keeps the first page's time range). Send `?cursor=abc`: 400 (a changed character may still decode to a valid position of your own station, so not every edit is a 400). Observe there is no page number and no total. Offsets such as `+01:00` must be URL-encoded (`%2B01:00`); `Z` needs nothing.
 3. **Query vs Scan.** `app:dynamodb:lab query-vs-scan --items=20000`: same 1000 results; Query read 1000 items (25 RCU), Scan read 20 000 (499.5 RCU, 4 pages).
 4. **Concurrency.** `app:dynamodb:lab concurrency`: the naive read-modify-write lost 132 of 200 increments; optimistic locking (`version = :expected`) kept all 200 with 524 retries; `ADD` kept all 200 with no retries.
 5. **Consistency.** `app:dynamodb:lab consistency`: strong read costs 1 RCU vs 0.5; a strong read on a GSI is refused.
@@ -46,7 +46,7 @@ Run from the project folder; each `app:dynamodb:lab` experiment uses its own `la
 
 **4. Query vs Scan?** Query reads one item collection by key; Scan reads everything and filters afterwards, and you pay for everything read. Measured locally: 1000 vs 20 000 items read for the same result.
 
-**5. How is idempotency achieved without an inbox table?** The key is deterministic (station, time, reading id), so a redelivered reading fails `attribute_not_exists(PK)`. The "latest" update has its own condition (`measuredAt < :new`), so repeats and late readings do nothing.
+**5. How is idempotency achieved without an inbox table?** The key is deterministic (station, time, reading id), so a redelivered reading fails `attribute_not_exists(PK)`. The "latest" update has its own condition (`measuredAt < :new`), so repeats and late readings do nothing. Caveat: the same reading id re-sent with a *different* time is a second item here, while MySQL (unique `reading_id`) treats it as a duplicate; matching that would need a guard item `READINGID#<id>` written in the same transaction.
 
 **6. Why no transaction for reading + latest?** `TransactWriteItems` doubles the cost and conflicts on the hot latest item. Both writes are idempotent instead, and the latest update is re-attempted on redelivery, so a crash in between heals.
 
@@ -54,7 +54,7 @@ Run from the project folder; each `app:dynamodb:lab` experiment uses its own `la
 
 **8. Eventually vs strongly consistent reads?** Eventual: half the cost, may miss writes from the last moment (replicas update asynchronously). Strong: sees all acknowledged writes, not available on GSIs (verified: refused) or across regions.
 
-**9. How do you paginate?** `Limit` + `LastEvaluatedKey` → `ExclusiveStartKey`. No offset, no cheap total count. The API turns the sort key into an opaque cursor and validates it against the station and range.
+**9. How do you paginate?** `Limit` + `LastEvaluatedKey` → `ExclusiveStartKey`. No offset, no cheap total count. The API turns the sort key plus the first page's range into an opaque cursor: the partition key always comes from the URL, so a cursor cannot reach another station, and a moving default window cannot invalidate it. A filter (here: expired items) runs after `Limit`, so pages can be short.
 
 **10. What is a hot partition and how do you avoid it?** A key receiving more traffic than one partition serves. Spread writes with high-cardinality keys or write sharding; avoid keys like "today" or a global counter. Our `LATEST` item per station is a deliberate hot item; at high frequency it would need sampling or a cache.
 

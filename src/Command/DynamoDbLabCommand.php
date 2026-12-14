@@ -193,6 +193,9 @@ final class DynamoDbLabCommand extends Command
             $conflicts = 0;
             foreach ($processes as $process) {
                 $process->wait();
+                if (!$process->isSuccessful()) {
+                    throw new \RuntimeException('A counter worker failed: '.$process->getErrorOutput());
+                }
                 $conflicts += (int) trim($process->getOutput());
             }
             $seconds = microtime(true) - $started;

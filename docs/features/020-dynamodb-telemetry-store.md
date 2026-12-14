@@ -34,7 +34,8 @@ Learn DynamoDB through a realistic use case, locally only (DynamoDB Local in Doc
 - `src/Telemetry/DynamoDb`: `TelemetryTable` (key design, idempotent create + TTL, drop for tests/labs), `DynamoMeterReadingStore` (conditional Put + conditional "latest" update), `TelemetryReadings` (AP1–AP3), `ReadingPage`, `InvalidCursorException`. `MeterReadingSink` + `ConfiguredMeterReadingSink` (`TELEMETRY_SINK`, default `mysql`); `MeterReadingRules` (validation shared with the MySQL store, now also checks the reading id).
 - API `TelemetryController`: readings (cursor pages, 400 bad cursor, 422 bad range) and latest (`consistent`), 503 when DynamoDB is unreachable.
 - Commands: `app:dynamodb:setup`, `app:dynamodb:lab <experiment>` (lab tables `lab-*` only), `app:telemetry:bench --sink=dynamodb`.
-- Tests: `DynamoMeterReadingStoreTest` (9), `TelemetryApiTest` (6), group `dynamodb`; OpenAPI contract test lists the two operations.
+- Tests: `DynamoMeterReadingStoreTest` (9) and `TelemetryApiTest` (9), group `dynamodb`; `ConfiguredMeterReadingSinkTest` (2, no DynamoDB needed); OpenAPI contract test lists the two operations.
+- Code review (independent, 2026-12-14): no critical issues. Fixed: a future `from` without `to` gave 503 (now 422); the cursor now carries the first page's range (the default 24 h window moved between pages and could reject a valid cursor); reads filter expired items; reading id limited to 36 characters like the MySQL column (the MySQL path also refuses other ids now, tested); 503 only for network, 5xx and throttling errors (others are a logged 500); `consistent=maybe` is 400; `dayExport` uses the UTC day; CI health check; the root init container keeps only `CHOWN`, read-only filesystem; lab fails on a failed worker.
 
 ## Verification
 2026-12-14, by the agent, all against DynamoDB Local 3.3.2 on one laptop: `composer ci` green, 611 tests, 2257 assertions. QA: table created in `dynamodb-qa`, 50 readings published and stored through the native consumer with `TELEMETRY_SINK=dynamodb`. Table survived a container restart.
@@ -54,6 +55,8 @@ Telemetry bench, DynamoDB sink, 5000 readings, `--env=prod`: native 1 worker pre
 
 ## Known limitations / follow-ups
 - Locally impossible: partitions, throttling, adaptive capacity, on-demand scaling, replication lag (eventual reads never stale), TTL deletion (not observed within 90 s), Streams, global tables, IAM, cost. Documented as AWS behaviour, not demonstrated.
+- Idempotency differs from MySQL for a reading id re-sent with a different time or station: DynamoDB stores a second item (pinned by a test); a redelivered message is a duplicate in both.
+- The native consumer (Task 019) rejects a reading without requeue when DynamoDB is unreachable, so it is lost there; Messenger retries it.
 - Reading + latest are two writes without a transaction; a crash between them heals on redelivery (latest is re-attempted), but a reader can briefly see a reading newer than "latest".
 - The bench's DynamoDB progress count queries 10 partitions every 250 ms (one run counted this way gave 106/s, an earlier run ended by queue depth 114/s: a rough, single-comparison estimate of the overhead); partitions grow with every run.
 - No batching in the consumers (one PutItem + one UpdateItem per reading); `latest` per station is a hot item by design.
