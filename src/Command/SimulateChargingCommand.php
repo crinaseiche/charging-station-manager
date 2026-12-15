@@ -6,7 +6,9 @@ namespace App\Command;
 
 use App\Entity\ChargingSession;
 use App\Messaging\EventId;
+use App\Monitoring\SessionReadings;
 use App\Repository\ChargingSessionRepository;
+use AsyncAws\Core\Exception\Exception as AwsException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -24,16 +26,20 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * Live pages. Synthetic data for development and demos; it never touches billing.
  *
  * Power profile: the station's maximum power, at most 50 kW. Stations above 22 kW behave like DC chargers and
- * taper to 30 % over the last 20 % of the duration (as a battery nears full).
+ * taper to 30 % over the last 20 % of the duration (as a battery nears full). The meter continues from the session's
+ * latest reading, so a second run never makes it go backwards. A run lasts at most one hour, the lifetime of the
+ * API token it signs in with.
  */
 #[AsCommand(name: 'app:sim:charge', description: 'Simulate chargers: post meter values of active sessions to the API (synthetic)')]
 final class SimulateChargingCommand extends Command
 {
     private const float MAX_SIMULATED_KW = 50.0;
     private const float DC_ABOVE_KW = 22.0;
+    private const int MAX_DURATION_SECONDS = 3600; // the API token lifetime (config/services.yaml)
 
     public function __construct(
         private readonly ChargingSessionRepository $sessions,
+        private readonly SessionReadings $readings,
         private readonly HttpClientInterface $httpClient,
         private readonly ClockInterface $clock,
     ) {
@@ -45,7 +51,7 @@ final class SimulateChargingCommand extends Command
         $this
             ->addOption('session', null, InputOption::VALUE_REQUIRED, 'Only this session id (default: every active session)')
             ->addOption('interval', null, InputOption::VALUE_REQUIRED, 'Seconds between readings (1-300)', '5')
-            ->addOption('duration', null, InputOption::VALUE_REQUIRED, 'Seconds to run (at least one interval, at most 86400)', '300')
+            ->addOption('duration', null, InputOption::VALUE_REQUIRED, 'Seconds to run (at least one interval, at most 3600: the token lifetime)', '300')
             ->addOption('base-url', null, InputOption::VALUE_REQUIRED, 'Where the API is reached (inside Docker: the nginx service)', 'http://nginx')
             ->addOption('email', null, InputOption::VALUE_REQUIRED, 'Charge point gateway account (app:dev-users:create)', 'gateway@example.test')
             ->addOption('password', null, InputOption::VALUE_REQUIRED, 'Its password (synthetic development password)', 'gateway-dev-password');
@@ -55,9 +61,9 @@ final class SimulateChargingCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
         $interval = filter_var($input->getOption('interval'), \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 300]]);
-        $duration = filter_var($input->getOption('duration'), \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 86_400]]);
+        $duration = filter_var($input->getOption('duration'), \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::MAX_DURATION_SECONDS]]);
         if (false === $interval || false === $duration || $duration < $interval) {
-            $io->error('--interval must be 1-300 and --duration at least one interval (at most 86400).');
+            $io->error('--interval must be 1-300 and --duration at least one interval (at most 3600, the token lifetime).');
 
             return Command::INVALID;
         }
@@ -82,7 +88,7 @@ final class SimulateChargingCommand extends Command
         $state = [];
         foreach ($sessions as $session) {
             $kw = min($session->getStation()->getMaxPowerKw(), self::MAX_SIMULATED_KW);
-            $state[(int) $session->getId()] = ['session' => $session, 'kw' => $kw, 'dc' => $session->getStation()->getMaxPowerKw() > self::DC_ABOVE_KW, 'meter' => (float) $session->getMeterStartWh()];
+            $state[(int) $session->getId()] = ['session' => $session, 'kw' => $kw, 'dc' => $session->getStation()->getMaxPowerKw() > self::DC_ABOVE_KW, 'meter' => (float) $this->startMeter($io, $session)];
             $io->writeln(sprintf('Session %d at %s: %.1f kW%s', $session->getId(), $session->getStation()->getName(), $kw, $state[(int) $session->getId()]['dc'] ? ' (DC, tapering at the end)' : ''));
         }
 
@@ -102,6 +108,20 @@ final class SimulateChargingCommand extends Command
         $io->success('Simulation finished.');
 
         return Command::SUCCESS;
+    }
+
+    /** The session's latest reading if it has one (a second run continues from there), else its start value. */
+    private function startMeter(SymfonyStyle $io, ChargingSession $session): int
+    {
+        try {
+            $latest = $this->readings->forSession((int) $session->getStation()->getId(), (int) $session->getId(), $session->getStartedAt(), $this->clock->now(), 1);
+        } catch (AwsException $e) {
+            $io->warning(sprintf('Session %d: latest reading unknown (%s), starting from the start value.', $session->getId(), $e->getMessage()));
+
+            return $session->getMeterStartWh();
+        }
+
+        return max($session->getMeterStartWh(), $latest[0]['meterWh'] ?? 0);
     }
 
     /** @return list<ChargingSession> */

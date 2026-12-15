@@ -10,6 +10,7 @@ use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Repository\ChargingSessionRepository;
 use App\Tests\Support\CleansDatabase;
+use App\Tests\Support\FakeSessionReadings;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
@@ -28,6 +29,7 @@ final class SimulateChargingCommandTest extends KernelTestCase
 
     /** @var list<array{method: string, url: string, body: array<string, mixed>}> */
     private array $requests = [];
+    private FakeSessionReadings $readings;
 
     private function session(float $maxPowerKw = 11.0, int $meterStartWh = 5_000): ChargingSession
     {
@@ -54,7 +56,7 @@ final class SimulateChargingCommandTest extends KernelTestCase
             return $readingResponse($method, $url, $body);
         });
 
-        return new CommandTester(new SimulateChargingCommand(self::getContainer()->get(ChargingSessionRepository::class), $client, new MockClock('2026-12-15 10:00:00 UTC')));
+        return new CommandTester(new SimulateChargingCommand(self::getContainer()->get(ChargingSessionRepository::class), $this->readings, $client, new MockClock('2026-12-15 10:00:00 UTC')));
     }
 
     /** @return list<array<string, mixed>> */
@@ -66,6 +68,7 @@ final class SimulateChargingCommandTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
+        $this->readings = new FakeSessionReadings();
         $this->cleanDatabase(self::getContainer()->get(EntityManagerInterface::class)->getConnection());
     }
 
@@ -134,6 +137,26 @@ final class SimulateChargingCommandTest extends KernelTestCase
         $meter = array_column($this->readingBodies(), 'meterWh');
         self::assertSame(138, $meter[0], 'Capped at 50 kW: 50 kW for 10 s = 138.9 Wh.');
         self::assertLessThan($meter[1] - $meter[0], $meter[9] - $meter[8], 'The last step delivers less (taper above 80 %).');
+    }
+
+    public function testASecondRunContinuesFromTheLatestReading(): void
+    {
+        $session = $this->session(11.0, 5_000);
+        $this->readings->sessions[(int) $session->getId()] = [['readingId' => 'r-1', 'meterWh' => 7_400, 'measuredAt' => '2026-12-15T09:59:55Z']];
+        $tester = $this->tester(static fn (): MockResponse => new MockResponse('', ['http_code' => 202]));
+
+        $tester->execute(['--interval' => '5', '--duration' => '10']);
+
+        self::assertSame(7_415, $this->readingBodies()[0]['meterWh'], 'The meter never goes back to the start value.');
+    }
+
+    public function testTheDurationIsLimitedToTheTokenLifetime(): void
+    {
+        $this->session();
+        $tester = $this->tester(static fn (): MockResponse => new MockResponse('', ['http_code' => 202]));
+
+        self::assertSame(Command::INVALID, $tester->execute(['--duration' => '3601']));
+        self::assertSame([], $this->requests);
     }
 
     public function testWithoutActiveSessionsItSaysSoAndFails(): void

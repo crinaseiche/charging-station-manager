@@ -12,6 +12,7 @@ use App\Monitoring\TelemetryUnavailableException;
 use App\Repository\ChargingSessionRepository;
 use App\Tests\Support\CleansDatabase;
 use App\Tests\Support\FakeSessionReadings;
+use AsyncAws\Core\Exception\Exception as AwsException;
 use AsyncAws\Core\Exception\Http\NetworkException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -146,5 +147,17 @@ final class SessionMonitoringTest extends KernelTestCase
         self::assertFalse($overview->telemetryAvailable);
         self::assertCount(1, $overview->rows, 'The sessions still come from MySQL.');
         self::assertNull($overview->rows[0]->latestMeterWh);
+    }
+
+    public function testTheOverviewSurvivesAStoreMisconfiguration(): void
+    {
+        $this->session();
+        // Not transient (e.g. the table is missing after DynamoDB Local restarted in memory): logged, page still works.
+        $this->readings->failure = new class('Cannot do operations on a non-existent table') extends \RuntimeException implements AwsException {};
+
+        $overview = $this->monitoring->activeOverview();
+
+        self::assertFalse($overview->telemetryAvailable);
+        self::assertCount(1, $overview->rows);
     }
 }

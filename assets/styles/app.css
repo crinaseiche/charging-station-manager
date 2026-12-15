@@ -311,3 +311,21 @@ form.filters {
     border: 1px solid var(--line);
     border-radius: 6px;
 }
+
+/* The history keeps the stop form below it within reach: at most ~8 rows visible, the rest scrolls. */
+.history {
+    max-height: 22rem;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+}
+
+.history table {
+    margin: 0;
+    border: 0;
+}
+
+.history thead th {
+    position: sticky;
+    top: 0;
+    background: var(--background);
+}

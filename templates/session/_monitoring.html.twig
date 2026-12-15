@@ -15,7 +15,7 @@
     </div>
 
     <div class="stats">
-        <div class="stat"><span class="stat-label">Energy so far</span>
+        <div class="stat"><span class="stat-label">{{ session.status.value == 'active' ? 'Energy so far' : 'Energy at last reading' }}</span>
             <span class="stat-value" data-session-monitor-target="energy">{{ monitor is null or monitor.energySoFarWh is null ? '-' : (monitor.energySoFarWh / 1000)|number_format(3, '.', '') ~ ' kWh' }}</span></div>
         <div class="stat"><span class="stat-label">Power (last two readings)</span>
             <span class="stat-value" data-session-monitor-target="power">{{ monitor is null or monitor.powerKw is null ? '-' : monitor.powerKw|number_format(1, '.', '') ~ ' kW' }}</span></div>
@@ -40,18 +40,20 @@
     {% endif %}
 
     <h3>Readings (newest first, at most 50)</h3>
-    <table>
-        <thead><tr><th>Measured (UTC)</th><th class="number">Meter (Wh)</th><th class="number">Energy so far</th></tr></thead>
-        <tbody data-session-monitor-target="history">
-            {% for reading in monitor.readings ?? [] %}
-                <tr>
-                    <td>{{ reading.measuredAt|date('Y-m-d H:i:s', 'UTC') }}</td>
-                    <td class="number">{{ reading.meterWh }}</td>
-                    <td class="number">{{ ((reading.meterWh - session.meterStartWh) / 1000)|number_format(3, '.', '') }} kWh</td>
-                </tr>
-            {% else %}
-                <tr><td colspan="3" class="empty">No readings{{ monitor is null ? ' available' : ' yet' }}.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    <div class="history">
+        <table>
+            <thead><tr><th>Measured (UTC)</th><th class="number">Meter (Wh)</th><th class="number">Energy so far</th></tr></thead>
+            <tbody data-session-monitor-target="history">
+                {% for reading in monitor.readings ?? [] %}
+                    <tr>
+                        <td>{{ reading.measuredAt|date('Y-m-d H:i:s', 'UTC') }}</td>
+                        <td class="number">{{ reading.meterWh }}</td>
+                        <td class="number">{{ ((reading.meterWh - session.meterStartWh) / 1000)|number_format(3, '.', '') }} kWh</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="3" class="empty">No readings{{ monitor is null ? ' available' : ' yet' }}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </section>

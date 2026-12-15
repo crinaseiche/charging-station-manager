@@ -10,6 +10,8 @@ use App\Repository\ChargingSessionRepository;
 use App\Telemetry\MeterValueIngestion;
 use AsyncAws\Core\Exception\Exception as AwsException;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 /**
  * Read model of the live session monitoring (Task 022, ADR-0019): the session from MySQL (the source of truth),
@@ -28,6 +30,7 @@ final class SessionMonitoring
         private readonly SessionReadings $readings,
         private readonly ChargingSessionRepository $sessions,
         private readonly ClockInterface $clock,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -78,7 +81,10 @@ final class SessionMonitoring
      * A station's LATEST item counts only if it belongs to THIS session: after a new session starts on the same
      * station, the previous session's last reading must not be shown as the new one's.
      */
-    /** @throws AwsException a non-transient store error (e.g. a missing table) */
+    /**
+     * Never fails because of the telemetry store: its core data (the active sessions) comes from MySQL. A
+     * non-transient store error (e.g. a missing table) is a misconfiguration: logged as an error, shown as unavailable.
+     */
     public function activeOverview(): LiveOverview
     {
         $sessions = $this->sessions->activeWithStations();
@@ -88,7 +94,7 @@ final class SessionMonitoring
             $latest = $this->readings->latestForStations(array_map(static fn (ChargingSession $s): int => (int) $s->getStation()->getId(), $sessions));
         } catch (AwsException $e) {
             if (!TelemetryUnavailableException::isTransient($e)) {
-                throw $e;
+                $this->logger->error('Telemetry read failed for the live overview.', ['exception' => $e]);
             }
             $available = false;
         }
