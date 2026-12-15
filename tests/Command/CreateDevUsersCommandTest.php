@@ -28,19 +28,22 @@ final class CreateDevUsersCommandTest extends KernelTestCase
         return new CommandTester((new Application(self::bootKernel()))->find('app:dev-users:create'));
     }
 
-    public function testItCreatesTheThreeUsersWithHashedPasswordsAndIsRepeatable(): void
+    public function testItCreatesTheDevUsersWithHashedPasswordsAndIsRepeatable(): void
     {
         $tester = $this->tester();
         self::assertSame(0, $tester->execute([]));
         self::assertSame(0, $tester->execute([]), 'running it twice resets the users instead of failing');
 
         $users = self::getContainer()->get(UserRepository::class);
-        self::assertCount(3, $users->findAll());
+        self::assertCount(4, $users->findAll());
         $admin = $users->findOneBy(['email' => 'admin@example.test']);
         self::assertNotNull($admin);
         self::assertContains('ROLE_ADMIN', $admin->getRoles());
         self::assertNotSame('admin-dev-password', $admin->getPassword());
         self::assertTrue(self::getContainer()->get(UserPasswordHasherInterface::class)->isPasswordValid($admin, 'admin-dev-password'));
+        $gateway = $users->findOneBy(['email' => 'gateway@example.test']);
+        self::assertNotNull($gateway);
+        self::assertSame(['ROLE_CHARGE_POINT'], $gateway->getRoles(), 'The charge point gateway gets no viewer role.');
     }
 
     /**

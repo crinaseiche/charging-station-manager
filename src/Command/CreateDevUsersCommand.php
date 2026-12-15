@@ -16,10 +16,11 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Creates (or resets) the three synthetic development users. The passwords are public on purpose:
+ * Creates (or resets) the synthetic development users, including the charge point gateway account that the charger
+ * simulator (app:sim:charge) uses to report meter readings (Task 022). The passwords are public on purpose:
  * they only exist to try the application locally. The command runs in the dev and test environments only.
  */
-#[AsCommand(name: 'app:dev-users:create', description: 'Create the synthetic development users (viewer, operator, admin)')]
+#[AsCommand(name: 'app:dev-users:create', description: 'Create the synthetic development users (viewer, operator, admin, charge point gateway)')]
 final class CreateDevUsersCommand extends Command
 {
     /** @var array<string, array{roles: list<string>, password: string}> */
@@ -27,6 +28,7 @@ final class CreateDevUsersCommand extends Command
         'viewer@example.test' => ['roles' => ['ROLE_VIEWER'], 'password' => 'viewer-dev-password'],
         'operator@example.test' => ['roles' => ['ROLE_OPERATOR'], 'password' => 'operator-dev-password'],
         'admin@example.test' => ['roles' => ['ROLE_ADMIN'], 'password' => 'admin-dev-password'],
+        'gateway@example.test' => ['roles' => ['ROLE_CHARGE_POINT'], 'password' => 'gateway-dev-password'],
     ];
 
     public function __construct(

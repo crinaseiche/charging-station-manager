@@ -10,6 +10,15 @@ framework:
             rate: { interval: '1 minute', amount: 120 }
             cache_pool: cache.rate_limiter
 
+        # Meter readings per charging STATION (Task 022, App\Telemetry\MeterValueIngestion). A charger reports about
+        # every 5 to 60 s; a burst of 20, refilled at 30 per minute, absorbs a reconnect that sends a backlog, while a
+        # misbehaving charger cannot flood RabbitMQ and DynamoDB. Shared by all instances through Redis, with a lock.
+        meter_values:
+            policy: token_bucket
+            limit: 20
+            rate: { interval: '1 minute', amount: 30 }
+            cache_pool: cache.rate_limiter
+
 when@test:
     framework:
         rate_limiter:
@@ -17,3 +26,6 @@ when@test:
             api_requests:
                 limit: 30
                 rate: { interval: '1 minute', amount: 30 }
+            meter_values:
+                limit: 3
+                rate: { interval: '1 minute', amount: 3 }

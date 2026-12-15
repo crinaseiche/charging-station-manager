@@ -60,6 +60,7 @@ final class OpenApiDocTest extends WebTestCase
             'PATCH /api/v1/stations/{id}',
             'POST /api/v1/auth/logout',
             'POST /api/v1/auth/token',
+            'POST /api/v1/sessions/{id}/meter-values',
             'POST /api/v1/sessions/{id}/stop',
             'POST /api/v1/stations',
             'POST /api/v1/stations/{id}/sessions',
