@@ -271,9 +271,9 @@ Meter readings can be stored in DynamoDB instead of MySQL; business data stays i
 ```bash
 docker compose --env-file .env.docker up -d --wait dynamodb
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:setup            # create the table (idempotent)
-# Store readings in DynamoDB: publish, then consume with the DynamoDB sink
+# Load test: publish synthetic readings (no session), consume them into DynamoDB with the native consumer
 docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=200
-docker compose --env-file .env.docker exec -e TELEMETRY_SINK=dynamodb php php bin/console app:telemetry:consume-native --idle=3
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:consume-native --idle=3
 # Read them (API, needs a token): GET /api/v1/stations/{id}/readings?limit=20 and .../readings/latest?consistent=true
 # Experiments (each on its own lab-* table): query-vs-scan, batch, consistency, concurrency, hot-partition, ttl, pagination
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:lab query-vs-scan

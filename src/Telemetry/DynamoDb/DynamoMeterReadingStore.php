@@ -10,6 +10,8 @@ use App\Telemetry\MeterReadingSink;
 use AsyncAws\DynamoDb\DynamoDbClient;
 use AsyncAws\DynamoDb\Exception\ConditionalCheckFailedException;
 use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
  * Stores a meter reading in DynamoDB (Task 020) with two CONDITIONAL writes and no transaction:
@@ -22,19 +24,28 @@ use Psr\Clock\ClockInterface;
  * Step 2 also runs after a duplicate in step 1: if a consumer crashed between the two writes, the redelivery heals it.
  * A failed condition costs a write but is not an error; anything else (network, throttling) is thrown: Messenger retries
  * the message (telemetry transport); the native consumer of Task 019 rejects it without requeue, so it is lost there.
+ *
+ * Since Task 022 this is the only telemetry store (ADR-0019). TELEMETRY_SKIP_STORE=1 turns storing off: an experiment
+ * switch for app:telemetry:bench --skip-store, which measures the broker side alone.
  */
+#[AsAlias(MeterReadingSink::class)]
 final class DynamoMeterReadingStore implements MeterReadingSink
 {
     public function __construct(
         private readonly DynamoDbClient $client,
         private readonly TelemetryTable $table,
         private readonly ClockInterface $clock,
+        #[Autowire('%env(bool:TELEMETRY_SKIP_STORE)%')]
+        private readonly bool $skipStore = false,
     ) {
     }
 
     public function store(MeterReadingReported $reading, string $consumer): bool
     {
         $measuredAt = MeterReadingRules::measuredAtUtc($reading);
+        if ($this->skipStore) {
+            return true;
+        }
         $stationKey = TelemetryTable::stationKey($reading->stationId);
         $measured = $measuredAt->format('Y-m-d\TH:i:s\Z');
         $expiresAt = (string) $measuredAt->modify('+'.TelemetryTable::RETENTION_DAYS.' days')->getTimestamp();
