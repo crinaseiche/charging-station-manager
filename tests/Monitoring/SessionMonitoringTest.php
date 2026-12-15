@@ -8,10 +8,10 @@ use App\Entity\ChargingSession;
 use App\Entity\ChargingStation;
 use App\Enum\StationStatus;
 use App\Monitoring\SessionMonitoring;
-use App\Monitoring\SessionReadings;
 use App\Monitoring\TelemetryUnavailableException;
 use App\Repository\ChargingSessionRepository;
 use App\Tests\Support\CleansDatabase;
+use App\Tests\Support\FakeSessionReadings;
 use AsyncAws\Core\Exception\Http\NetworkException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -146,33 +146,5 @@ final class SessionMonitoringTest extends KernelTestCase
         self::assertFalse($overview->telemetryAvailable);
         self::assertCount(1, $overview->rows, 'The sessions still come from MySQL.');
         self::assertNull($overview->rows[0]->latestMeterWh);
-    }
-}
-
-/** In-memory SessionReadings: readings per session id, LATEST items per station id. */
-final class FakeSessionReadings implements SessionReadings
-{
-    /** @var array<int, list<array{readingId: string, meterWh: int, measuredAt: string}>> */
-    public array $sessions = [];
-    /** @var array<int, array{readingId: string, meterWh: int, measuredAt: string, sessionId: ?int}> */
-    public array $latest = [];
-    public ?\Throwable $failure = null;
-
-    public function forSession(int $stationId, int $sessionId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $limit = 500): array
-    {
-        if (null !== $this->failure) {
-            throw $this->failure;
-        }
-
-        return \array_slice($this->sessions[$sessionId] ?? [], -$limit);
-    }
-
-    public function latestForStations(array $stationIds): array
-    {
-        if (null !== $this->failure) {
-            throw $this->failure;
-        }
-
-        return array_intersect_key($this->latest, array_flip($stationIds));
     }
 }

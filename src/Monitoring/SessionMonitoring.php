@@ -31,7 +31,10 @@ final class SessionMonitoring
     ) {
     }
 
-    /** @throws TelemetryUnavailableException */
+    /**
+     * @throws TelemetryUnavailableException the store is unreachable, failing or throttling (a retry can fix it)
+     * @throws AwsException                  anything else: a bug or misconfiguration (e.g. a missing table)
+     */
     public function forSession(ChargingSession $session): SessionMonitor
     {
         $now = $this->clock->now();
@@ -75,6 +78,7 @@ final class SessionMonitoring
      * A station's LATEST item counts only if it belongs to THIS session: after a new session starts on the same
      * station, the previous session's last reading must not be shown as the new one's.
      */
+    /** @throws AwsException a non-transient store error (e.g. a missing table) */
     public function activeOverview(): LiveOverview
     {
         $sessions = $this->sessions->activeWithStations();
