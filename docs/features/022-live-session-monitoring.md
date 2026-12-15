@@ -1,6 +1,6 @@
 # Task 022 – Live charging session monitoring
 
-- **Status:** In progress (implemented and verified on the branch; awaiting review and merge by the owner)
+- **Status:** In progress (implemented and verified on the branch; pull request #23 open, awaiting review and merge by the owner)
 - **Branch / commit:** `feature/task-022-session-monitoring`
 - **Decisions:** [ADR-0019](../decisions/0019-session-telemetry-in-dynamodb.md) (amends [ADR-0017](../decisions/0017-dynamodb-for-telemetry.md)); design: [spec](../superpowers/specs/2026-12-15-session-monitoring-design.md), [plan](../superpowers/plans/2026-12-15-task-022-session-monitoring.md)
 
