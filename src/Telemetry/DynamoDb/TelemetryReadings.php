@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Telemetry\DynamoDb;
 
+use App\Monitoring\SessionReadings;
 use AsyncAws\DynamoDb\DynamoDbClient;
 use AsyncAws\DynamoDb\ValueObject\AttributeValue;
 use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 /**
  * Read side of the telemetry table (Task 020). Every method is ONE access pattern and uses Query or GetItem on a
@@ -19,7 +21,8 @@ use Psr\Clock\ClockInterface;
  *                           and end, filtered on sessionId (a station has at most one active session at a time);
  *   AP6 latestForStations() the latest reading of many stations at once (BatchGetItem of their LATEST items).
  */
-final class TelemetryReadings
+#[AsAlias(SessionReadings::class)]
+final class TelemetryReadings implements SessionReadings
 {
     private const string TIME = '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z';
     /** Cursor content: the sort key of the last item returned, then the range of the FIRST page (lower, upper). */

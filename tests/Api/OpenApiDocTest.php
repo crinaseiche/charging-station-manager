@@ -52,6 +52,7 @@ final class OpenApiDocTest extends WebTestCase
             'GET /api/v1/reports/sessions',
             'GET /api/v1/sessions',
             'GET /api/v1/sessions/{id}',
+            'GET /api/v1/sessions/{id}/monitoring',
             'GET /api/v1/sessions/{id}/payment',
             'GET /api/v1/stations',
             'GET /api/v1/stations/{id}',
