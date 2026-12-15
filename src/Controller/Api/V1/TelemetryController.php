@@ -8,14 +8,10 @@ use App\Api\ApiProblem;
 use App\Api\ReadingListQuery;
 use App\Api\ReadingPageView;
 use App\Entity\ChargingStation;
+use App\Monitoring\TelemetryUnavailableException;
 use App\Telemetry\DynamoDb\InvalidCursorException;
 use App\Telemetry\DynamoDb\TelemetryReadings;
 use AsyncAws\Core\Exception\Exception as AwsException;
-use AsyncAws\Core\Exception\Http\NetworkException;
-use AsyncAws\Core\Exception\Http\ServerException;
-use AsyncAws\DynamoDb\Exception\ProvisionedThroughputExceededException;
-use AsyncAws\DynamoDb\Exception\RequestLimitExceededException;
-use AsyncAws\DynamoDb\Exception\ThrottlingException;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 use Psr\Clock\ClockInterface;
@@ -93,8 +89,7 @@ final class TelemetryController extends AbstractController
      */
     private function unavailable(AwsException $e): \Throwable
     {
-        if ($e instanceof NetworkException || $e instanceof ServerException || $e instanceof ThrottlingException
-            || $e instanceof ProvisionedThroughputExceededException || $e instanceof RequestLimitExceededException) {
+        if (TelemetryUnavailableException::isTransient($e)) {
             return new ServiceUnavailableHttpException(30, 'The telemetry store is unavailable. Try again later.', $e);
         }
 

@@ -13,6 +13,9 @@ use App\Api\SessionView;
 use App\Api\StartSessionInput;
 use App\Api\StopSessionInput;
 use App\Entity\ChargingSession;
+use App\Monitoring\SessionMonitor;
+use App\Monitoring\SessionMonitoring;
+use App\Monitoring\TelemetryUnavailableException;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\InvoiceRepository;
 use App\Repository\PaymentRepository;
@@ -24,6 +27,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 
 /**
@@ -54,6 +58,17 @@ final class SessionController extends AbstractController
         $items = array_map(SessionView::fromEntity(...), $this->repository->search($query));
 
         return $this->json(new SessionPage($items, new PageMeta($query->page, $query->limit, $total, (int) ceil($total / $query->limit))));
+    }
+
+    #[OA\Get(summary: 'Live monitoring of a session', description: 'Energy so far, approximate power, last reading, chart series and the newest 50 readings, from the telemetry store. Informational: billing uses the stop reading. For a completed session, comparison shows the stop reading against the last reading; a difference is expected (the last reading is taken before the stop). 503 if the telemetry store is unavailable.')]
+    #[OA\Response(response: 200, description: 'The monitoring view.', content: new Model(type: SessionMonitor::class))]
+    public function monitoring(ChargingSession $session, SessionMonitoring $monitoring): JsonResponse
+    {
+        try {
+            return $this->json($monitoring->forSession($session));
+        } catch (TelemetryUnavailableException $e) {
+            throw new ServiceUnavailableHttpException(30, $e->getMessage(), $e);
+        }
     }
 
     #[OA\Get(summary: 'Get one session')]

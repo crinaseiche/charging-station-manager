@@ -6,11 +6,14 @@ namespace App\Tests\Messaging;
 
 use App\Message\Telemetry\MeterReadingReported;
 use App\Messaging\EventId;
+use App\Telemetry\DynamoDb\TelemetryReadings;
 use App\Tests\Support\CleansDatabase;
+use App\Tests\Support\ResetsDynamoDb;
 use Doctrine\DBAL\Connection as DbalConnection;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpStamp;
@@ -28,7 +31,9 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 #[Group('amqp')]
 final class TelemetryBrokerTest extends KernelTestCase
 {
+    use ClockSensitiveTrait;
     use CleansDatabase;
+    use ResetsDynamoDb;
 
     /** @var list<Connection> */
     private array $connections = [];
@@ -115,8 +120,12 @@ final class TelemetryBrokerTest extends KernelTestCase
         self::assertStringContainsString('negative acknowledgment', $rejection->getMessage());
     }
 
+    #[Group('dynamodb')]
     public function testTheNativeConsumerStoresWhatMessengerPublished(): void
     {
+        // Readings are stored in DynamoDB (Task 022); reads hide readings past the TTL, so the clock is pinned.
+        self::mockTime('2026-12-14 12:00:00 UTC');
+        $this->resetTelemetryTable();
         $this->cleanDatabase(self::getContainer()->get(DbalConnection::class));
         $queue = 'test.'.bin2hex(random_bytes(4)).'.native';
         $connection = $this->connection($queue, ['x-queue-type' => 'quorum']);
@@ -128,8 +137,8 @@ final class TelemetryBrokerTest extends KernelTestCase
         self::assertSame(Command::SUCCESS, $tester->execute(['--queue' => $queue, '--prefetch' => '3', '--idle' => '1']));
 
         self::assertStringContainsString('5 stored, 0 rejected, with prefetch 3', $tester->getDisplay());
-        $dbal = self::getContainer()->get(DbalConnection::class);
-        self::assertSame(5, (int) $dbal->fetchOne("SELECT COUNT(*) FROM meter_reading WHERE consumer = 'native'"));
+        $stored = self::getContainer()->get(TelemetryReadings::class)->page(3, new \DateTimeImmutable('2026-12-14T00:00:00Z'), new \DateTimeImmutable('2026-12-15T00:00:00Z'), 100);
+        self::assertCount(5, $stored->items);
         self::assertSame(0, $connection->countMessagesInQueues(), 'Every message was acknowledged.');
     }
 

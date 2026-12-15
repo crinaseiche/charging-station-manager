@@ -251,7 +251,7 @@ docker compose --env-file .env.docker exec php php bin/console messenger:failed:
 docker compose --env-file .env.docker exec php php bin/console messenger:failed:retry <id> --transport=events_failed --force
 ```
 
-Telemetry experiment (Task 019, run with `--env=prod` so dev logging does not distort numbers; failed readings: `messenger:failed:show --transport=telemetry_failed`):
+Telemetry experiment (Task 019, run with `--env=prod` so dev logging does not distort numbers; stop the `telemetry` service first (`docker compose --env-file .env.docker stop telemetry`), or the bench finds a competing consumer; failed readings: `messenger:failed:show --transport=telemetry_failed`):
 
 ```bash
 docker compose --env-file .env.docker exec php php bin/console app:telemetry:bench --mechanism=messenger --workers=4 --env=prod
@@ -264,16 +264,31 @@ Notification outcomes depend on the station serial: `NOTIFY-FLAKY` fails twice t
 
 The login user is created only on the first start, with an empty `rabbitmq_data` volume; changing the variables later does not change it (change the user in the UI instead). Do not remove the volume (`down -v`): it holds the broker's definitions and messages.
 
+## Live session monitoring (Task 022)
+
+Chargers report meter values of active sessions (`POST /api/v1/sessions/{id}/meter-values`, gateway account `gateway@example.test` from `app:dev-users:create`). The `telemetry` service stores them in DynamoDB; the **Live** page and the session page show them, refreshed every 5 s. Billing is unchanged: it uses the meter value entered at the stop. Details: [Task 022](docs/features/022-live-session-monitoring.md), [ADR-0019](docs/decisions/0019-session-telemetry-in-dynamodb.md), [demo guide](docs/learning/session-monitoring.md).
+
+```bash
+docker compose --env-file .env.docker up -d --wait telemetry      # consumer: telemetry queue -> DynamoDB (creates the table)
+# Start a session in the UI, then let a simulated charger report for it (every 5 s for 5 minutes, at most 1 hour;
+# a second run continues from the latest reading):
+docker compose --env-file .env.docker exec php php bin/console app:sim:charge --interval=5 --duration=300
+docker compose --env-file .env.docker logs -f telemetry
+```
+
 ## DynamoDB Local (Task 020)
 
-Meter readings can be stored in DynamoDB instead of MySQL; business data stays in MySQL. Everything is local: the keys in `.env` are dummies that DynamoDB Local accepts, nothing talks to AWS. Design and results: [Task 020](docs/features/020-dynamodb-telemetry-store.md), [ADR-0017](docs/decisions/0017-dynamodb-for-telemetry.md).
+Meter readings are stored in DynamoDB only (since Task 022); business data stays in MySQL. Everything is local: the keys in `.env` are dummies that DynamoDB Local accepts, nothing talks to AWS. Design and results: [Task 020](docs/features/020-dynamodb-telemetry-store.md), [ADR-0017](docs/decisions/0017-dynamodb-for-telemetry.md).
 
 ```bash
 docker compose --env-file .env.docker up -d --wait dynamodb
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:setup            # create the table (idempotent)
-# Store readings in DynamoDB: publish, then consume with the DynamoDB sink
+# Load test: publish synthetic readings (no session); the telemetry service consumes them. To try the native consumer
+# instead, stop that service first (both would compete for the same queue).
+docker compose --env-file .env.docker stop telemetry
 docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=200
-docker compose --env-file .env.docker exec -e TELEMETRY_SINK=dynamodb php php bin/console app:telemetry:consume-native --idle=3
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:consume-native --idle=3
+docker compose --env-file .env.docker start telemetry
 # Read them (API, needs a token): GET /api/v1/stations/{id}/readings?limit=20 and .../readings/latest?consistent=true
 # Experiments (each on its own lab-* table): query-vs-scan, batch, consistency, concurrency, hot-partition, ttl, pagination
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:lab query-vs-scan
@@ -309,6 +324,8 @@ docker compose --env-file .env.docker --profile qa up -d --wait redis-qa
 # DynamoDB in QA (in memory: create the table again after each start)
 docker compose --env-file .env.docker --profile qa up -d --wait dynamodb-qa
 docker compose --env-file .env.docker --profile qa exec php-qa php bin/console app:dynamodb:setup
+# Live session monitoring in QA (Task 022): the telemetry consumer creates the table itself; restart it with dynamodb-qa
+docker compose --env-file .env.docker --profile qa up -d --wait telemetry-qa
 
 # Reset to an empty database: db-qa keeps its data in memory, so restarting it wipes it. Then migrate and create users again.
 docker compose --env-file .env.docker --profile qa restart db-qa
@@ -316,7 +333,7 @@ docker compose --env-file .env.docker --profile qa restart db-qa
 docker compose --env-file .env.docker --profile qa restart nginx-qa
 
 # Stop (nothing is deleted except the in-memory data)
-docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa dynamodb-qa redis-qa
+docker compose --env-file .env.docker --profile qa stop db-qa php-qa worker-qa nginx-qa rabbitmq-qa relay-qa events-qa telemetry-qa dynamodb-qa redis-qa
 ```
 
 - `--profile qa` switches the QA services on; naming them makes sure only they are touched.

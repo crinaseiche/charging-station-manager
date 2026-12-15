@@ -10,6 +10,8 @@ use App\Telemetry\MeterReadingSink;
 use AsyncAws\DynamoDb\DynamoDbClient;
 use AsyncAws\DynamoDb\Exception\ConditionalCheckFailedException;
 use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
  * Stores a meter reading in DynamoDB (Task 020) with two CONDITIONAL writes and no transaction:
@@ -22,27 +24,38 @@ use Psr\Clock\ClockInterface;
  * Step 2 also runs after a duplicate in step 1: if a consumer crashed between the two writes, the redelivery heals it.
  * A failed condition costs a write but is not an error; anything else (network, throttling) is thrown: Messenger retries
  * the message (telemetry transport); the native consumer of Task 019 rejects it without requeue, so it is lost there.
+ *
+ * Since Task 022 this is the only telemetry store (ADR-0019). TELEMETRY_SKIP_STORE=1 turns storing off: an experiment
+ * switch for app:telemetry:bench --skip-store, which measures the broker side alone.
  */
+#[AsAlias(MeterReadingSink::class)]
 final class DynamoMeterReadingStore implements MeterReadingSink
 {
     public function __construct(
         private readonly DynamoDbClient $client,
         private readonly TelemetryTable $table,
         private readonly ClockInterface $clock,
+        #[Autowire('%env(bool:TELEMETRY_SKIP_STORE)%')]
+        private readonly bool $skipStore = false,
     ) {
     }
 
     public function store(MeterReadingReported $reading, string $consumer): bool
     {
         $measuredAt = MeterReadingRules::measuredAtUtc($reading);
+        if ($this->skipStore) {
+            return true;
+        }
         $stationKey = TelemetryTable::stationKey($reading->stationId);
         $measured = $measuredAt->format('Y-m-d\TH:i:s\Z');
         $expiresAt = (string) $measuredAt->modify('+'.TelemetryTable::RETENTION_DAYS.' days')->getTimestamp();
 
+        // The charging session (Task 022), only when the reading has one: DynamoDB items need no fixed schema.
+        $session = null === $reading->sessionId ? [] : ['sessionId' => ['N' => (string) $reading->sessionId]];
         try {
             $this->client->putItem([
                 'TableName' => $this->table->name(),
-                'Item' => [
+                'Item' => $session + [
                     'PK' => ['S' => $stationKey],
                     'SK' => ['S' => TelemetryTable::readingKey($measuredAt, $reading->readingId)],
                     'GSI1PK' => ['S' => TelemetryTable::dayShardKey($measuredAt, $reading->readingId)],
@@ -66,14 +79,16 @@ final class DynamoMeterReadingStore implements MeterReadingSink
             $this->client->updateItem([
                 'TableName' => $this->table->name(),
                 'Key' => ['PK' => ['S' => $stationKey], 'SK' => ['S' => TelemetryTable::LATEST_SK]],
-                'UpdateExpression' => 'SET meterWh = :wh, measuredAt = :at, readingId = :id ADD updates :one',
+                // sessionId is SET or REMOVEd, so "latest" never shows the session of an older reading.
+                'UpdateExpression' => 'SET meterWh = :wh, measuredAt = :at, readingId = :id'.([] === $session ? '' : ', sessionId = :session')
+                    .' ADD updates :one'.([] === $session ? ' REMOVE sessionId' : ''),
                 'ConditionExpression' => 'attribute_not_exists(measuredAt) OR measuredAt < :at',
                 'ExpressionAttributeValues' => [
                     ':wh' => ['N' => (string) $reading->meterWh],
                     ':at' => ['S' => $measured],
                     ':id' => ['S' => $reading->readingId],
                     ':one' => ['N' => '1'],
-                ],
+                ] + ([] === $session ? [] : [':session' => $session['sessionId']]),
             ])->resolve();
         } catch (ConditionalCheckFailedException) {
             // Not newer than what is stored: an out-of-order or repeated reading. Nothing to do.

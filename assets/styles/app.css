@@ -265,3 +265,76 @@ form.filters {
 .pager-summary {
     margin-right: auto;
 }
+
+/* Live session monitoring (Task 022) */
+.muted {
+    color: var(--muted);
+}
+
+.monitor {
+    margin: 2rem 0;
+}
+
+.stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.stat {
+    flex: 1 1 12rem;
+    padding: 0.75rem 1rem;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.stat-label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.stat-value {
+    display: block;
+    font-size: 1.4rem;
+    font-weight: 600;
+}
+
+.chart {
+    position: relative;
+    height: 260px;
+    margin: 1rem 0 1.5rem;
+    padding: 0.5rem;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+/* The history keeps the stop form below it within reach: at most ~8 rows visible, the rest scrolls. */
+.history {
+    max-height: 22rem;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+}
+
+.history table {
+    margin: 0;
+    border: 0;
+}
+
+.history thead th {
+    position: sticky;
+    top: 0;
+    background: var(--background);
+}
+
+/* Wide tables scroll inside their own box on narrow screens instead of widening the page. */
+.table-scroll {
+    overflow-x: auto;
+}
+
+.badge-stale {
+    white-space: nowrap;
+}

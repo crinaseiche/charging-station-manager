@@ -62,10 +62,20 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return $this->email;
     }
 
+    /**
+     * A charge point gateway (Task 022) is a machine account: it may only report meter readings, so it does NOT get
+     * ROLE_VIEWER and cannot read the API or sign in to the web interface.
+     */
+    public const string ROLE_CHARGE_POINT = 'ROLE_CHARGE_POINT';
+
     /** @return list<string> */
     public function getRoles(): array
     {
-        // Every user has at least ROLE_VIEWER (the lowest role).
+        if (\in_array(self::ROLE_CHARGE_POINT, $this->roles, true)) {
+            return [self::ROLE_CHARGE_POINT];
+        }
+
+        // Every person has at least ROLE_VIEWER (the lowest role).
         return array_values(array_unique([...$this->roles, 'ROLE_VIEWER']));
     }
 

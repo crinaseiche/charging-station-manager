@@ -134,6 +134,22 @@ services:
     <<: *event-worker
     command: ["sh", "-c", "until out=$$(php bin/console messenger:setup-transports events_notifications 2>&1); do echo \"RabbitMQ setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume events_notifications --time-limit=3600 --memory-limit=128M -vv"]
 
+  # Live session monitoring (Task 022, ADR-0019): meter values posted by chargers (POST /api/v1/sessions/{id}/meter-values)
+  # wait in the RabbitMQ queue "telemetry"; this consumer stores them in DynamoDB. It creates the table and the queue
+  # first (both idempotent) and WAITS while either is unreachable. Scalable: --scale telemetry=2 (idempotent writes).
+  telemetry:
+    <<: *event-worker
+    command: ["sh", "-c", "until out=$$(php bin/console app:dynamodb:setup 2>&1 && php bin/console messenger:setup-transports telemetry 2>&1); do echo \"Telemetry setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume telemetry --time-limit=3600 --memory-limit=128M -vv"]
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      dynamodb:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.30-alpine
     ports:
@@ -295,7 +311,8 @@ services:
     environment:
       DATABASE_URL: "mysql://qa:qa_dev_password@db-qa:3306/charging_station_manager_qa?serverVersion=8.4.0&charset=utf8mb4"
       # The QA broker (same synthetic values as &qa-rabbitmq-env below; an anchor cannot be used before it is defined):
-      # console checks and the telemetry commands in QA. Requests never publish to RabbitMQ (events go to the outbox).
+      # console checks, the telemetry commands and the meter-values endpoint (Task 022), which publishes to the
+      # telemetry queue. Session events still go to the outbox.
       RABBITMQ_HOST: rabbitmq-qa
       RABBITMQ_USER: qa
       RABBITMQ_PASSWORD: qa_dev_password
@@ -449,6 +466,24 @@ services:
       rabbitmq-qa:
         condition: service_healthy
       redis-qa:
+        condition: service_healthy
+
+  # Telemetry consumer for QA (Task 022): RabbitMQ telemetry queue ─► DynamoDB Local (in memory, so the table is
+  # created again after every restart of dynamodb-qa: restart this service too).
+  telemetry-qa:
+    <<: *qa-worker
+    command: ["sh", "-c", "until out=$$(php bin/console app:dynamodb:setup 2>&1 && php bin/console messenger:setup-transports telemetry 2>&1); do echo \"Telemetry setup failed, retrying in 5 s: $$(echo \"$$out\" | grep -v -e '^ *$$' -e 'setup-transports \\[' | tail -n 1 | tr -s ' ')\"; sleep 5; done; exec php bin/console messenger:consume telemetry --time-limit=3600 --memory-limit=128M -vv"]
+    environment:
+      <<: *qa-rabbitmq-env
+      DYNAMODB_ENDPOINT: http://dynamodb-qa:8000
+    depends_on:
+      db-qa:
+        condition: service_healthy
+      rabbitmq-qa:
+        condition: service_healthy
+      redis-qa:
+        condition: service_healthy
+      dynamodb-qa:
         condition: service_healthy
 
   nginx-qa:

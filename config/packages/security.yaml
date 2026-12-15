@@ -72,6 +72,9 @@ security:
     # so the specific rules come first. Finer rules (one object, for example a station) are voters.
     access_control:
         - { path: ^/api/v1/auth/token$, methods: [POST], roles: PUBLIC_ACCESS }
+        # Chargers report meter readings (Task 022). Only the charge point gateway account, which has no other role:
+        # it cannot read anything, and people (viewer, operator, admin) cannot report readings.
+        - { path: '^/api/v1/sessions/\d+/meter-values$', methods: [POST], roles: ROLE_CHARGE_POINT }
         - { path: ^/login$, roles: PUBLIC_ACCESS }
         # Creating stations is for admins only.
         - { path: ^/api/v1/stations$, methods: [POST], roles: ROLE_ADMIN }

@@ -48,7 +48,8 @@ final class ApiRateLimitListener
             return;
         }
         $user = $this->security->getUser();
-        if (!$user instanceof User) {
+        // A charge point gateway reports for many stations: its limit is per station (meter_values, Task 022).
+        if (!$user instanceof User || \in_array(User::ROLE_CHARGE_POINT, $user->getRoles(), true)) {
             return;
         }
 

@@ -7,8 +7,8 @@ namespace App\Telemetry;
 use App\Message\Telemetry\MeterReadingReported;
 
 /**
- * Validation shared by every sink: a reading that breaks these rules can never be stored, so it is not retried.
- * The reading id is at most 36 characters (a UUID; the MySQL column is VARCHAR(36)) of letters, digits and '-'.
+ * Validation of a meter reading before it is stored: a reading that breaks these rules can never be stored, so it is not retried.
+ * The reading id is at most 36 characters (a UUID) of letters, digits and '-'.
  */
 final class MeterReadingRules
 {

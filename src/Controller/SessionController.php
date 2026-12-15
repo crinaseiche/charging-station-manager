@@ -6,6 +6,8 @@ namespace App\Controller;
 
 use App\Entity\ChargingSession;
 use App\Enum\SessionStatus;
+use App\Monitoring\SessionMonitoring;
+use App\Monitoring\TelemetryUnavailableException;
 use App\Repository\ChargingSessionRepository;
 use App\Repository\InvoiceRepository;
 use App\Repository\PaymentRepository;
@@ -13,6 +15,8 @@ use App\Service\ConflictException;
 use App\Service\SessionService;
 use App\Service\StationNotFoundException;
 use App\Web\SessionListInput;
+use AsyncAws\Core\Exception\Exception as AwsException;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -46,14 +50,24 @@ final class SessionController extends AbstractController
     }
 
     #[Route('/sessions/{id<\d+>}', name: 'app_session_show', methods: ['GET'])]
-    public function show(ChargingSession $session, PaymentRepository $payments, InvoiceRepository $invoices): Response
+    public function show(ChargingSession $session, PaymentRepository $payments, InvoiceRepository $invoices, SessionMonitoring $monitoring, LoggerInterface $logger): Response
     {
         $payment = $payments->findForSession($session);
+        try {
+            $monitor = $monitoring->forSession($session);
+        } catch (TelemetryUnavailableException) {
+            $monitor = null; // the page still works: the session itself comes from MySQL
+        } catch (AwsException $e) {
+            // Not transient (e.g. a missing table): a misconfiguration to fix, but the session page must not break.
+            $logger->error('Telemetry read failed for the session page.', ['exception' => $e]);
+            $monitor = null;
+        }
 
         return $this->render('session/show.html.twig', [
             'session' => $session,
             'payment' => $payment,
             'invoice' => null === $payment ? null : $invoices->findForPayment($payment),
+            'monitor' => $monitor,
         ]);
     }
 

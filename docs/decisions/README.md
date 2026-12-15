@@ -22,3 +22,4 @@ Short records of significant technical decisions and why they were made. Open an
 | [0016](0016-telemetry-consumers-and-backpressure.md) | Telemetry consumers, prefetch and backpressure | Accepted | 019 |
 | [0017](0017-dynamodb-for-telemetry.md) | DynamoDB (Local) as the telemetry store | Accepted | 020 |
 | [0018](0018-redis-cache-and-rate-limiter.md) | Redis for the report cache and the shared rate limiter | Accepted | 021 |
+| [0019](0019-session-telemetry-in-dynamodb.md) | Session telemetry: charger ingestion endpoint, DynamoDB only, per-station limit | Accepted | 022 |

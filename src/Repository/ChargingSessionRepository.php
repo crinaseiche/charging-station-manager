@@ -91,6 +91,27 @@ class ChargingSessionRepository extends ServiceEntityRepository
     }
 
     /**
+     * Active sessions with their station (one query, the station is fetched with a join: no N+1), newest first.
+     * For the live overview (Task 022). Served by the status index; the limit keeps the page bounded.
+     *
+     * @return list<ChargingSession>
+     */
+    public function activeWithStations(int $limit = 200): array
+    {
+        /* @var list<ChargingSession> */
+        return $this->createQueryBuilder('s')
+            ->addSelect('station')
+            ->join('s.station', 'station')
+            ->where('s.status = :active')
+            ->setParameter('active', SessionStatus::Active)
+            ->orderBy('s.startedAt', 'DESC')
+            ->addOrderBy('s.id', 'DESC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Which of the given stations have at least one session, active or completed, in ONE query (no N+1).
      * Index-only: EXPLAIN shows a covering "skip scan for deduplication" on the station_id index, no table row is read.
      *
