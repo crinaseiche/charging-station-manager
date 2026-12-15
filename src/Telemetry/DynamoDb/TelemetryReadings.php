@@ -14,6 +14,10 @@ use Psr\Clock\ClockInterface;
  *   AP1 page()      a station's readings in a time range, newest first, one page at a time (cursor);
  *   AP2 latest()    a station's latest reading, strongly or eventually consistent;
  *   AP3 dayExport() all readings of one day across stations, through GSI1 (one Query per shard).
+ * Task 022 (session monitoring):
+ *   AP5 forSession()        the readings of one charging session: the station's partition between the session's start
+ *                           and end, filtered on sessionId (a station has at most one active session at a time);
+ *   AP6 latestForStations() the latest reading of many stations at once (BatchGetItem of their LATEST items).
  */
 final class TelemetryReadings
 {
@@ -126,6 +130,77 @@ final class TelemetryReadings
         }
 
         return $perShard;
+    }
+
+    /**
+     * AP5. The newest $limit readings of a session, returned oldest first (ready for a chart). Newest first in the
+     * Query, so a long session costs only the readings shown. The sessionId filter runs AFTER DynamoDB read a page,
+     * so pages are followed until $limit readings matched or the range is exhausted.
+     *
+     * @return list<array{readingId: string, meterWh: int, measuredAt: string}>
+     */
+    public function forSession(int $stationId, int $sessionId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $limit = 500): array
+    {
+        $utc = new \DateTimeZone('UTC');
+        $input = [
+            'TableName' => $this->table->name(),
+            'KeyConditionExpression' => 'PK = :pk AND SK BETWEEN :from AND :to',
+            'FilterExpression' => 'sessionId = :session AND (attribute_not_exists(#expires) OR #expires > :now)',
+            'ExpressionAttributeNames' => ['#expires' => TelemetryTable::TTL_ATTRIBUTE],
+            'ExpressionAttributeValues' => [
+                ':pk' => ['S' => TelemetryTable::stationKey($stationId)],
+                ':from' => ['S' => 'READING#'.$from->setTimezone($utc)->format('Y-m-d\TH:i:s\Z')],
+                ':to' => ['S' => 'READING#'.$to->setTimezone($utc)->format('Y-m-d\TH:i:s\Z').'#~'],
+                ':session' => ['N' => (string) $sessionId],
+                ':now' => ['N' => (string) $this->clock->now()->getTimestamp()],
+            ],
+            'ScanIndexForward' => false,
+            'Limit' => max($limit, 100),
+        ];
+        $readings = [];
+        do {
+            $result = $this->client->query($input);
+            foreach ($result->getItems(true) as $item) {
+                $readings[] = self::reading($item);
+                if (\count($readings) === $limit) {
+                    break 2;
+                }
+            }
+            $input['ExclusiveStartKey'] = $result->getLastEvaluatedKey();
+        } while ([] !== $input['ExclusiveStartKey']);
+
+        return array_reverse($readings);
+    }
+
+    /**
+     * AP6. One BatchGetItem per 100 stations (the DynamoDB limit); keys DynamoDB did not process in time
+     * (UnprocessedKeys, under load) are requested again. Stations without a reading are absent from the result.
+     *
+     * @param list<int> $stationIds
+     *
+     * @return array<int, array{readingId: string, meterWh: int, measuredAt: string, sessionId: ?int}>
+     */
+    public function latestForStations(array $stationIds): array
+    {
+        $latest = [];
+        foreach (array_chunk(array_values(array_unique($stationIds)), 100) as $chunk) {
+            $keys = array_map(static fn (int $id): array => [
+                'PK' => new AttributeValue(['S' => TelemetryTable::stationKey($id)]),
+                'SK' => new AttributeValue(['S' => TelemetryTable::LATEST_SK]),
+            ], $chunk);
+            for ($attempt = 0; [] !== $keys && $attempt < 5; ++$attempt) {
+                $result = $this->client->batchGetItem(['RequestItems' => [$this->table->name() => ['Keys' => $keys]]]);
+                foreach ($result->getResponses()[$this->table->name()] ?? [] as $item) {
+                    $stationId = (int) substr((string) $item['PK']->getS(), \strlen('STATION#'));
+                    $latest[$stationId] = self::reading($item) + ['sessionId' => isset($item['sessionId']) ? (int) $item['sessionId']->getN() : null];
+                }
+                $unprocessed = $result->getUnprocessedKeys()[$this->table->name()] ?? null;
+                $keys = null === $unprocessed ? [] : $unprocessed->getKeys();
+            }
+        }
+        ksort($latest);
+
+        return $latest;
     }
 
     /**

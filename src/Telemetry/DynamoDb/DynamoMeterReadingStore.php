@@ -50,10 +50,12 @@ final class DynamoMeterReadingStore implements MeterReadingSink
         $measured = $measuredAt->format('Y-m-d\TH:i:s\Z');
         $expiresAt = (string) $measuredAt->modify('+'.TelemetryTable::RETENTION_DAYS.' days')->getTimestamp();
 
+        // The charging session (Task 022), only when the reading has one: DynamoDB items need no fixed schema.
+        $session = null === $reading->sessionId ? [] : ['sessionId' => ['N' => (string) $reading->sessionId]];
         try {
             $this->client->putItem([
                 'TableName' => $this->table->name(),
-                'Item' => [
+                'Item' => $session + [
                     'PK' => ['S' => $stationKey],
                     'SK' => ['S' => TelemetryTable::readingKey($measuredAt, $reading->readingId)],
                     'GSI1PK' => ['S' => TelemetryTable::dayShardKey($measuredAt, $reading->readingId)],
@@ -77,14 +79,16 @@ final class DynamoMeterReadingStore implements MeterReadingSink
             $this->client->updateItem([
                 'TableName' => $this->table->name(),
                 'Key' => ['PK' => ['S' => $stationKey], 'SK' => ['S' => TelemetryTable::LATEST_SK]],
-                'UpdateExpression' => 'SET meterWh = :wh, measuredAt = :at, readingId = :id ADD updates :one',
+                // sessionId is SET or REMOVEd, so "latest" never shows the session of an older reading.
+                'UpdateExpression' => 'SET meterWh = :wh, measuredAt = :at, readingId = :id'.([] === $session ? '' : ', sessionId = :session')
+                    .' ADD updates :one'.([] === $session ? ' REMOVE sessionId' : ''),
                 'ConditionExpression' => 'attribute_not_exists(measuredAt) OR measuredAt < :at',
                 'ExpressionAttributeValues' => [
                     ':wh' => ['N' => (string) $reading->meterWh],
                     ':at' => ['S' => $measured],
                     ':id' => ['S' => $reading->readingId],
                     ':one' => ['N' => '1'],
-                ],
+                ] + ([] === $session ? [] : [':session' => $session['sessionId']]),
             ])->resolve();
         } catch (ConditionalCheckFailedException) {
             // Not newer than what is stored: an out-of-order or repeated reading. Nothing to do.
