@@ -32,7 +32,10 @@ export default class extends Controller {
             row.innerHTML = '<td colspan="5" class="empty">No session is charging right now.</td>';
             rows.push(row);
         }
+        // Keep keyboard focus on the same session link across the refresh (the rows are rebuilt).
+        const focused = this.rowsTarget.contains(document.activeElement) ? document.activeElement.dataset.sessionId : null;
         this.rowsTarget.replaceChildren(...rows);
+        if (focused) this.rowsTarget.querySelector(`a[data-session-id="${focused}"]`)?.focus();
     }
 
     row(session) {
@@ -48,6 +51,7 @@ export default class extends Controller {
         const link = document.createElement('a');
         link.href = this.sessionUrlValue.replace(/0$/, String(session.sessionId));
         link.textContent = `Session ${session.sessionId}`;
+        link.dataset.sessionId = String(session.sessionId);
         cell('').append(link);
         cell(session.startedAt.replace('T', ' ').slice(0, 19));
         cell(session.energySoFarWh === null ? '-' : `${(session.energySoFarWh / 1000).toFixed(3)} kWh`, 'number');

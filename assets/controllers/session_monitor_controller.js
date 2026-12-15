@@ -15,18 +15,20 @@ export default class extends Controller {
     connect() {
         this.chart = new Chart(this.chartTarget, {
             type: 'line',
-            data: { datasets: [{ label: 'Energy so far (kWh)', data: this.points(this.seriesValue), borderColor: '#0b6e4f', backgroundColor: 'rgba(11, 110, 79, 0.12)', fill: true, pointRadius: 0, tension: 0.2 }] },
+            data: { datasets: [{ label: 'Energy so far (kWh)', data: this.points(this.seriesValue), borderColor: '#0b6e4f', backgroundColor: 'rgba(11, 110, 79, 0.12)', fill: true, pointRadius: (context) => (context.dataset.data.length < 2 ? 3 : 0), tension: 0.2 }] },
             options: {
                 animation: false,
                 maintainAspectRatio: false,
                 parsing: false,
                 plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => new Date(items[0].parsed.x).toISOString().slice(11, 19) + ' UTC' } } },
                 scales: {
-                    x: { type: 'linear', ticks: { callback: (value) => new Date(value).toISOString().slice(11, 16), maxTicksLimit: 8 } },
+                    // Seconds on the axis while the session is short (under 10 minutes), so the labels tell the ticks apart.
+                    x: { type: 'linear', ticks: { callback: (value, index, ticks) => new Date(value).toISOString().slice(11, ticks.at(-1).value - ticks[0].value < 600000 ? 19 : 16), maxTicksLimit: 8 } },
                     y: { beginAtZero: true, title: { display: true, text: 'kWh' } },
                 },
             },
         });
+        this.toggleChart();
         if (this.activeValue) {
             this.timer = setInterval(() => this.refresh(), this.intervalValue);
         }
@@ -35,6 +37,17 @@ export default class extends Controller {
     disconnect() {
         clearInterval(this.timer);
         this.chart?.destroy();
+    }
+
+    // No readings yet: hide the empty chart (its axis would show meaningless times); it appears with the first reading.
+    // One reading: a window of one minute on each side, otherwise Chart.js spreads the axis over arbitrary times.
+    toggleChart() {
+        const data = this.chart.data.datasets[0].data;
+        this.chartTarget.parentElement.hidden = data.length === 0;
+        const x = this.chart.options.scales.x;
+        x.min = data.length === 1 ? data[0].x - 60000 : undefined;
+        x.max = data.length === 1 ? data[0].x + 60000 : undefined;
+        this.chart.update();
     }
 
     points(series) {
@@ -61,7 +74,7 @@ export default class extends Controller {
         this.ageTarget.textContent = monitor.secondsSinceLastReading === null ? 'No reading yet' : `${monitor.secondsSinceLastReading} s ago`;
         this.renderHistory(monitor);
         this.chart.data.datasets[0].data = this.points(monitor.series);
-        this.chart.update();
+        this.toggleChart();
         if (monitor.status !== 'active') {
             // Stopped meanwhile: reload once so the page shows the final values and the comparison.
             clearInterval(this.timer);

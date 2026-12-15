@@ -329,3 +329,12 @@ form.filters {
     top: 0;
     background: var(--background);
 }
+
+/* Wide tables scroll inside their own box on narrow screens instead of widening the page. */
+.table-scroll {
+    overflow-x: auto;
+}
+
+.badge-stale {
+    white-space: nowrap;
+}

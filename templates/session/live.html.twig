@@ -17,32 +17,34 @@
             Telemetry unavailable: the sessions below are current, but their readings cannot be loaded right now.
         </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Station</th>
-                    <th>Session</th>
-                    <th>Started (UTC)</th>
-                    <th class="number">Energy so far</th>
-                    <th>Last reading</th>
-                </tr>
-            </thead>
-            <tbody data-live-sessions-target="rows">
-                {% for row in overview.rows %}
+        <div class="table-scroll">
+            <table>
+                <thead>
                     <tr>
-                        <td>{{ row.stationName }}</td>
-                        <td><a href="{{ path('app_session_show', {id: row.sessionId}) }}">Session {{ row.sessionId }}</a></td>
-                        <td>{{ row.startedAt|date('Y-m-d H:i:s', 'UTC') }}</td>
-                        <td class="number">{{ row.energySoFarWh is null ? '-' : (row.energySoFarWh / 1000)|number_format(3, '.', '') ~ ' kWh' }}</td>
-                        <td>
-                            {%- if row.latestAt is null %}No reading yet{% else %}{{ row.secondsSinceLastReading }} s ago{% endif -%}
-                            {%- if row.stale %} <span class="badge badge-stale" title="No reading for more than 2 minutes">No recent reading</span>{% endif -%}
-                        </td>
+                        <th>Station</th>
+                        <th>Session</th>
+                        <th>Started (UTC)</th>
+                        <th class="number">Energy so far</th>
+                        <th>Last reading</th>
                     </tr>
-                {% else %}
-                    <tr><td colspan="5" class="empty">No session is charging right now.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody data-live-sessions-target="rows">
+                    {% for row in overview.rows %}
+                        <tr>
+                            <td>{{ row.stationName }}</td>
+                            <td><a href="{{ path('app_session_show', {id: row.sessionId}) }}" data-session-id="{{ row.sessionId }}">Session {{ row.sessionId }}</a></td>
+                            <td>{{ row.startedAt|date('Y-m-d H:i:s', 'UTC') }}</td>
+                            <td class="number">{{ row.energySoFarWh is null ? '-' : (row.energySoFarWh / 1000)|number_format(3, '.', '') ~ ' kWh' }}</td>
+                            <td>
+                                {%- if row.latestAt is null %}No reading yet{% else %}{{ row.secondsSinceLastReading }} s ago{% endif -%}
+                                {%- if row.stale %} <span class="badge badge-stale" title="No reading for more than 2 minutes">No recent reading</span>{% endif -%}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="5" class="empty">No session is charging right now.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 {% endblock %}
