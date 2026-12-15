@@ -1,6 +1,6 @@
 # ADR-0017: DynamoDB (Local) as the telemetry store
 
-- **Status:** Accepted (2026-12-14, learning scope; see Consequences)
+- **Status:** Accepted (2026-12-14, learning scope; see Consequences). Amended by [ADR-0019](0019-session-telemetry-in-dynamodb.md) (2026-12-15): DynamoDB is now the only telemetry store; the `TELEMETRY_SINK` switch and the MySQL table are removed, readings carry `sessionId`.
 - **Date:** 2026-12-14
 - **Task:** [020](../features/020-dynamodb-telemetry-store.md)
 

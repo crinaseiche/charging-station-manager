@@ -251,7 +251,7 @@ docker compose --env-file .env.docker exec php php bin/console messenger:failed:
 docker compose --env-file .env.docker exec php php bin/console messenger:failed:retry <id> --transport=events_failed --force
 ```
 
-Telemetry experiment (Task 019, run with `--env=prod` so dev logging does not distort numbers; failed readings: `messenger:failed:show --transport=telemetry_failed`):
+Telemetry experiment (Task 019, run with `--env=prod` so dev logging does not distort numbers; stop the `telemetry` service first (`docker compose --env-file .env.docker stop telemetry`), or the bench finds a competing consumer; failed readings: `messenger:failed:show --transport=telemetry_failed`):
 
 ```bash
 docker compose --env-file .env.docker exec php php bin/console app:telemetry:bench --mechanism=messenger --workers=4 --env=prod
@@ -270,7 +270,8 @@ Chargers report meter values of active sessions (`POST /api/v1/sessions/{id}/met
 
 ```bash
 docker compose --env-file .env.docker up -d --wait telemetry      # consumer: telemetry queue -> DynamoDB (creates the table)
-# Start a session in the UI, then let a simulated charger report for it (every 5 s for 5 minutes):
+# Start a session in the UI, then let a simulated charger report for it (every 5 s for 5 minutes, at most 1 hour;
+# a second run continues from the latest reading):
 docker compose --env-file .env.docker exec php php bin/console app:sim:charge --interval=5 --duration=300
 docker compose --env-file .env.docker logs -f telemetry
 ```
@@ -284,9 +285,10 @@ docker compose --env-file .env.docker up -d --wait dynamodb
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:setup            # create the table (idempotent)
 # Load test: publish synthetic readings (no session); the telemetry service consumes them. To try the native consumer
 # instead, stop that service first (both would compete for the same queue).
-docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=200
 docker compose --env-file .env.docker stop telemetry
+docker compose --env-file .env.docker exec php php bin/console app:telemetry:publish --count=200
 docker compose --env-file .env.docker exec php php bin/console app:telemetry:consume-native --idle=3
+docker compose --env-file .env.docker start telemetry
 # Read them (API, needs a token): GET /api/v1/stations/{id}/readings?limit=20 and .../readings/latest?consistent=true
 # Experiments (each on its own lab-* table): query-vs-scan, batch, consistency, concurrency, hot-partition, ttl, pagination
 docker compose --env-file .env.docker exec php php bin/console app:dynamodb:lab query-vs-scan

@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-14.
+Status of every task. Details live in the linked feature docs; keep this file short. Last updated: 2026-12-15.
 
 ## Tasks
 | Task | Title | Status | Evidence | Doc |
@@ -29,12 +29,13 @@ Status of every task. Details live in the linked feature docs; keep this file sh
 | 019 | Telemetry throughput: Messenger vs native consumer, prefetch, backpressure (Task 018 increment B) | Done | Merged 2026-12-14 (PR #19, `c741daf`), `composer ci` 596 tests, code-reviewed; user lab pending | [019](features/019-telemetry-throughput.md) |
 | 020 | DynamoDB (Local) as the telemetry store: key design, GSI, conditional writes, API, experiments | Done | Merged 2026-12-14 (PR #20, `cf69a61`), `composer ci` 616 tests, code-reviewed and fixed; user lab pending | [020](features/020-dynamodb-telemetry-store.md) |
 | 021 | Redis: report cache-aside with event-driven invalidation, shared rate limiter (login throttling + per-user API limit), locks, experiments | Done | Merged 2026-12-14 (PR #21, `94e0fa5`), `composer ci` 628 tests, code-reviewed and fixed; integration check on `main`: Redis outage on the dev stack, worker reconnect fix (PR `fix/redis-worker-reconnect`); user lab pending | [021](features/021-redis-cache-and-rate-limiting.md) |
+| 022 | Live charging session monitoring: charger ingestion endpoint, DynamoDB as the only telemetry store, per-station Redis limit, Live page and session chart, simulator | In progress | Branch `feature/task-022-session-monitoring`, `composer ci` 665 tests, live E2E on dev, independent code review fixed, browser QA on QA; not merged | [022](features/022-live-session-monitoring.md) |
 
 ## Current state and next step
-- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work (the report reads the stored `energy_wh` since Task 017), learning guides, CI; since Tasks 018–021 also RabbitMQ (outbox relay, event consumers, telemetry), DynamoDB Local (telemetry store) and Redis (report cache, shared rate limiting); `composer ci` passes with 629 tests. The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
+- On `main`: Docker environment, Symfony 7.4, stations (web and REST API), charging sessions with locking and tariff snapshots, payments with Messenger and a worker, invoices, authentication (session for the web, bearer tokens for the API, roles, voters), scheduler, reports, compatibility work (the report reads the stored `energy_wh` since Task 017), learning guides, CI; since Tasks 018–021 also RabbitMQ (outbox relay, event consumers, telemetry), DynamoDB Local (telemetry store) and Redis (report cache, shared rate limiting); `composer ci` passes with 629 tests. On the Task 022 branch: live session monitoring gives telemetry its business use (DynamoDB only, MySQL `meter_reading` dropped). The API requires a token (breaking for the formerly open API, [ADR-0011](decisions/0011-authentication-and-authorization.md)).
 - Quality gate: `composer ci` (PHPStan level 8, code style, audit, lints, migrations, tests) runs locally and in GitHub Actions on every pull request and push to `main`.
 - Branch protection on `main`: pull request required (squash merge only), required checks `Static checks` and `Database and tests`, linear history, no force push. All work goes through a feature branch and a pull request.
-- Next: labs of Tasks 018–021 (the user's own runs). Integration check of `main` with all four stores done 2026-12-14 (tests, QA, end-to-end smoke, Redis outage). Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
+- Next: review and merge of Task 022 (owner); labs of Tasks 018–021 (the user's own runs). Integration check of `main` with all four stores done 2026-12-14 (tests, QA, end-to-end smoke, Redis outage). Candidates after that: the `energy_wh` contract step (CHECK constraint, read only the column, drop the meters from the report index), notify operators about stale sessions, a real payment provider adapter, continuous deployment.
 
 ## Open items
 - The test database `<MYSQL_DATABASE>_test` needs a one-off grant on each fresh DB volume (README, "Test database").

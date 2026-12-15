@@ -24,3 +24,6 @@ Each report states duration and approximate token usage (taken from the run resu
 
 ## Isolation, in short
 The tester's browser runs in a container on the internal network `csm-qa-net` with only the QA application: no internet, no host, no development services. Scenario 0 of every run proves it again from the browser. Details: [Task 015](../features/015-qa-infrastructure.md).
+
+## Single-file mounts
+`php-qa` and the QA workers mount some files one by one (`importmap.php`, `composer.json`, `.env`, `.env.dev`). A command that replaces such a file (for example `importmap:require`, which writes a new file) leaves the running container on the old copy. After that, recreate them: `docker compose --env-file .env.docker --profile qa up -d --force-recreate php-qa worker-qa relay-qa events-qa telemetry-qa`, then restart `nginx-qa`. Found in Task 022 (Chart.js missing from the QA import map).
